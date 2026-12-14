@@ -70,8 +70,8 @@ openssl s_client -connect <URL>:<PORT>
 
 
 # Sensible/common default alternatives
-$ VALIDITY: printf "DAYS\tCOMMENT\n1\ta day\n30\ta month\n365\ta year\n730\ttwo years" --- --column 1 --headers 1
-$ RSA_LENGTH: printf "KEY LENGTH\tCOMMENT\n2048\t\tDefault\n4096\t\tBetter\n8192\t\tSlow?" --- --column 1 --headers 1
+$ VALIDITY: printf "DAYS\tCOMMENT\n1\ta day\n30\ta month\n365\ta year\n730\ttwo years" --- --column 1 --headers 1 --delimiter '\t'
+$ RSA_LENGTH: printf "KEY LENGTH\tCOMMENT\n2048\t\tDefault\n4096\t\tBetter\n8192\t\tSlow?" --- --column 1 --headers 1 --delimiter '\t'
 
 # Attempt to find files with the appropriate endings, default to everything.
 $ INPUT_PKCS12: ls -a | grep -e "\(.pfx\|.p12\)"       || ls -a
@@ -79,3 +79,190 @@ $ INPUT_CSR:    ls -a | grep -e "\(.csr\)"             || ls -a
 $ INPUT_KEY:    ls -a | grep -e "\(.key\|.pem\)"       || ls -a
 $ INPUT_CRT:    ls -a | grep -e "\(.crt\|.cer\|.der\)" || ls -a
 $ INPUT_PEM:    ls -a | grep -e "\(.pem\)"             || ls -a
+
+
+
+% openssl, random, secret, password, base64
+
+# Random base64 string of exactly N characters
+openssl rand -base64 $(( <LENGTH> * 3 / 4 + 3 )) | tr -d '\n' | head -c <LENGTH>; echo
+
+# Random URL-safe base64 string of exactly N characters (no + / =)
+openssl rand -base64 $(( <LENGTH> * 3 / 4 + 3 )) | tr -d '\n=' | tr '+/' '-_' | head -c <LENGTH>; echo
+
+# Random alphanumeric string of exactly N characters
+openssl rand -base64 $(( <LENGTH> * 2 )) | tr -dc 'A-Za-z0-9' | head -c <LENGTH>; echo
+
+# Random base64 encoding of N random bytes
+openssl rand -base64 <BYTES>
+
+# Random hex string from N random bytes (output is 2N chars)
+openssl rand -hex <BYTES>
+
+# Random 256-bit key as hex (AES-256 key, JWT HS256 secret, etc.)
+openssl rand -hex 32
+
+# Write N random bytes to a binary file
+openssl rand -out <OUTPUT_FILE> <BYTES>
+
+# Hash a password for /etc/shadow (SHA-512 crypt)
+openssl passwd -6 -stdin
+
+$ LENGTH: printf "LENGTH\tCOMMENT\n16\t\n24\t\n32\t\n43\t\n64\t\n" --- --column 1 --headers 1 --delimiter '\t'
+$ BYTES: printf "BYTES\tCOMMENT\n16\t128 bits\n24\t192 bits\n32\t256 bits\n48\t384 bits\n64\t512 bits" --- --column 1 --headers 1 --delimiter '\t'
+
+
+
+% openssl, base64, encoding
+
+# Base64 encode a string (single line)
+printf '%s' '<STRING>' | openssl base64 -A; echo
+
+# Base64 decode a string
+printf '%s' '<STRING>' | openssl base64 -d -A; echo
+
+# Base64url encode a string (no padding)
+printf '%s' '<STRING>' | openssl base64 -A | tr '+/' '-_' | tr -d '='; echo
+
+# Base64 encode a file (single line)
+openssl base64 -A -in <INPUT_FILE>; echo
+
+# Base64 decode a file
+openssl base64 -d -in <INPUT_FILE> -out <OUTPUT_FILE>
+
+$ INPUT_FILE: ls -a
+
+
+
+% openssl, hash, digest, hmac, checksum
+
+# Hash a file
+openssl dgst -<DIGEST> -r <INPUT_FILE>
+
+# Hash a string
+printf '%s' '<STRING>' | openssl dgst -<DIGEST> -r
+
+# HMAC a string with a key (hex output)
+printf '%s' '<STRING>' | openssl dgst -<DIGEST> -hmac '<KEY>' -r
+
+# HMAC a string with a key (base64 output)
+printf '%s' '<STRING>' | openssl dgst -<DIGEST> -hmac '<KEY>' -binary | openssl base64 -A; echo
+
+# Verify a file against an expected checksum
+[ "$(openssl dgst -<DIGEST> -r <INPUT_FILE> | cut -d' ' -f1)" = "<EXPECTED>" ] && echo OK || echo MISMATCH
+
+# List supported digest algorithms
+openssl list -digest-algorithms
+
+$ DIGEST: printf "sha256\nsha512\nsha384\nsha1\nmd5\nsha3-256\nblake2b512"
+$ INPUT_FILE: ls -a
+
+
+
+% openssl, encrypt, decrypt, aes
+
+# Encrypt a file with a password (AES-256-CBC, PBKDF2)
+openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -in <INPUT_FILE> -out <INPUT_FILE>.enc
+
+# Decrypt a file encrypted with a password (AES-256-CBC, PBKDF2)
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in <INPUT_FILE> -out <OUTPUT_FILE>
+
+# Encrypt a file to base64 text with a password
+openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -a -in <INPUT_FILE> -out <INPUT_FILE>.enc.b64
+
+# Decrypt a base64 text file encrypted with a password
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -a -in <INPUT_FILE> -out <OUTPUT_FILE>
+
+$ INPUT_FILE: ls -a
+
+
+
+% openssl, keys, keypair, sign, verify
+
+# Generate an Ed25519 private key
+openssl genpkey -algorithm ed25519 -out <OUTPUT_KEY>
+
+# Generate an EC private key
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:<CURVE> -out <OUTPUT_KEY>
+
+# Generate an RSA private key
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:<RSA_LENGTH> -out <OUTPUT_KEY>
+
+# Generate an encrypted RSA private key (prompts for passphrase)
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:<RSA_LENGTH> -aes-256-cbc -out <OUTPUT_KEY>
+
+# Extract the public key from a private key
+openssl pkey -in <INPUT_KEY> -pubout -out <OUTPUT_PUB>
+
+# Inspect a private key
+openssl pkey -in <INPUT_KEY> -text -noout
+
+# Add a passphrase to a private key
+openssl pkey -in <INPUT_KEY> -aes-256-cbc -out <OUTPUT_KEY>
+
+# Sign a file (RSA/EC key, SHA-256)
+openssl dgst -sha256 -sign <INPUT_KEY> -out <INPUT_FILE>.sig <INPUT_FILE>
+
+# Verify a file signature (RSA/EC public key, SHA-256)
+openssl dgst -sha256 -verify <INPUT_PUB> -signature <INPUT_FILE>.sig <INPUT_FILE>
+
+# Sign a file (Ed25519 key)
+openssl pkeyutl -sign -rawin -inkey <INPUT_KEY> -in <INPUT_FILE> -out <INPUT_FILE>.sig
+
+# Verify a file signature (Ed25519 public key)
+openssl pkeyutl -verify -rawin -pubin -inkey <INPUT_PUB> -in <INPUT_FILE> -sigfile <INPUT_FILE>.sig
+
+# Generate Diffie-Hellman parameters
+openssl dhparam -out dhparam.pem <RSA_LENGTH>
+
+$ CURVE: printf "prime256v1\nsecp384r1\nsecp521r1"
+$ RSA_LENGTH: printf "KEY LENGTH\tCOMMENT\n2048\t\tDefault\n4096\t\tBetter\n8192\t\tSlow?" --- --column 1 --headers 1 --delimiter '\t'
+$ INPUT_KEY: ls -a | grep -e "\(.key\|.pem\)" || ls -a
+$ INPUT_PUB: ls -a | grep -e "\(.pub\|.pem\)" || ls -a
+$ INPUT_FILE: ls -a
+
+
+
+% openssl, certificate, x509, tls
+
+# Create a self-signed certificate with SANs (EC P-256)
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -sha256 -nodes -days <VALIDITY> -keyout <OUTPUT_KEY> -out <OUTPUT_CRT> -subj "/CN=<COMMON_NAME>" -addext "subjectAltName=DNS:<COMMON_NAME>,DNS:localhost,IP:127.0.0.1"
+
+# Show certificate subject, issuer, validity and SANs
+openssl x509 -in <INPUT_CRT> -noout -subject -issuer -dates -ext subjectAltName
+
+# Show certificate SHA-256 fingerprint
+openssl x509 -in <INPUT_CRT> -noout -fingerprint -sha256
+
+# Check if a certificate expires within N days
+openssl x509 -in <INPUT_CRT> -noout -checkend $(( <DAYS> * 86400 ))
+
+# Check that a private key matches a certificate (any key type)
+diff <(openssl x509 -in <INPUT_CRT> -noout -pubkey) <(openssl pkey -in <INPUT_KEY> -pubout) && echo MATCH
+
+# Verify a certificate against a CA bundle
+openssl verify -CAfile <CA_FILE> <INPUT_CRT>
+
+# Show a remote server's certificate details (with SNI)
+openssl s_client -connect <HOST>:<PORT> -servername <HOST> </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+
+# Save a remote server's certificate to a file
+openssl s_client -connect <HOST>:<PORT> -servername <HOST> </dev/null 2>/dev/null | openssl x509 -out <HOST>.crt
+
+# Show a remote server's full certificate chain
+openssl s_client -connect <HOST>:<PORT> -servername <HOST> -showcerts </dev/null
+
+# Test whether a server supports a TLS version
+openssl s_client -connect <HOST>:<PORT> -servername <HOST> -<TLS_VERSION> </dev/null 2>/dev/null | grep -E '^ *(Protocol|Cipher) *:'
+
+# List available cipher suites
+openssl ciphers -v '<CIPHER_SPEC>'
+
+$ VALIDITY: printf "DAYS\tCOMMENT\n1\ta day\n30\ta month\n365\ta year\n730\ttwo years" --- --column 1 --headers 1 --delimiter '\t'
+$ DAYS: printf "7\n14\n30\n90"
+$ PORT: printf "443\n8443\n993\n465\n636"
+$ TLS_VERSION: printf "tls1_3\ntls1_2\ntls1_1\ntls1"
+$ CIPHER_SPEC: printf "HIGH\nALL\nDEFAULT"
+$ INPUT_CRT: ls -a | grep -e "\(.crt\|.cer\|.pem\)" || ls -a
+$ INPUT_KEY: ls -a | grep -e "\(.key\|.pem\)"       || ls -a
+$ CA_FILE:   ls -a | grep -e "\(.crt\|.pem\)"       || ls -a

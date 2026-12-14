@@ -1,4 +1,260 @@
-% ssh
+% ssh-common
+
+$ HOST: grep -hE '^\s*Host\s' ~/.ssh/config 2>/dev/null | awk '{for(i=2;i<=NF;i++) print $i}' | grep -v '[*?!]'
+$ PRIVATE_KEY: find ~/.ssh -maxdepth 1 -type f -name '*.pub' | sed 's/\.pub$//'
+$ PUBLIC_KEY: find ~/.ssh -maxdepth 1 -type f -name '*.pub'
+$ PORT: printf "8080\n3000\n5432\n3306\n6379\n5900\n9000"
+$ SOCKS_PORT: printf "1080\n9050"
+$ CONTROL_SOCKET: ls ~/.ssh/controlmasters
+$ LISTENING_PORT: lsof -nP -iTCP -sTCP:LISTEN -a -c ssh | awk 'NR>1 {n=split($9,a,":"); print a[n] "\t" $2 "\t" $9}' | sort -u --- --column 1 --delimiter '\t' --header "PORT  PID  ADDRESS"
+$ KEX: ssh -Q kex
+$ KEY_TYPE: printf "ed25519\nmldsa44-ed25519\necdsa\nrsa"
+
+
+
+% ssh, agent
+
+@ ssh-common
 
 # Start ssh agent
 eval "$(ssh-agent -s)"; ssh-add
+
+# Add a key to the agent
+ssh-add <PRIVATE_KEY>
+
+# Add a key to the agent for a limited time
+ssh-add -t <LIFETIME> <PRIVATE_KEY>
+
+# Add a key to the macOS Keychain-backed agent
+/usr/bin/ssh-add --apple-use-keychain <PRIVATE_KEY>
+
+# List keys loaded in the agent
+ssh-add -l
+
+# Remove a key from the agent
+ssh-add -d <PRIVATE_KEY>
+
+# Remove all keys from the agent
+ssh-add -D
+
+$ LIFETIME: printf "1h\n8h\n1d\n30m"
+
+
+
+% ssh, keygen, keys
+
+@ ssh-common
+
+# Generate an Ed25519 key
+ssh-keygen -t ed25519 -a 100 -C "<COMMENT>" -f ~/.ssh/<KEY_NAME>
+
+# Generate a post-quantum hybrid key (ML-DSA-44 + Ed25519, OpenSSH 10.6+)
+ssh-keygen -t mldsa44-ed25519 -a 100 -C "<COMMENT>" -f ~/.ssh/<KEY_NAME>
+
+# Generate an RSA 4096 key (legacy servers only)
+ssh-keygen -t rsa -b 4096 -a 100 -C "<COMMENT>" -f ~/.ssh/<KEY_NAME>
+
+# Generate a hardware security key (FIDO2/YubiKey) stored on the device
+ssh-keygen -t ed25519-sk -O resident -O verify-required -C "<COMMENT>" -f ~/.ssh/<KEY_NAME>
+
+# Download resident keys from a hardware security key into the current directory
+ssh-keygen -K
+
+# Change or add a passphrase on a key
+ssh-keygen -p -f <PRIVATE_KEY>
+
+# Change the comment on a key
+ssh-keygen -c -C "<COMMENT>" -f <PRIVATE_KEY>
+
+# Regenerate the public key from a private key
+ssh-keygen -y -f <PRIVATE_KEY> > <PRIVATE_KEY>.pub
+
+# Show a key's fingerprint
+ssh-keygen -lf <PUBLIC_KEY>
+
+# Show a key's fingerprint as randomart
+ssh-keygen -lvf <PUBLIC_KEY>
+
+# Copy the public key to a server's authorized_keys
+ssh-copy-id -i <PUBLIC_KEY> <HOST>
+
+# Copy the public key to a server on a non-standard port
+ssh-copy-id -i <PUBLIC_KEY> -p <SSH_PORT> <HOST>
+
+# Copy the public key to a server without ssh-copy-id
+ssh <HOST> 'umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys' < <PUBLIC_KEY>
+
+# Test that key login works without a password
+ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no <HOST> 'echo key login OK'
+
+# Add a host entry to ~/.ssh/config that uses a key
+printf '\nHost %s\n    HostName %s\n    User %s\n    Port %s\n    IdentityFile %s\n    IdentitiesOnly yes\n' '<ALIAS>' '<HOSTNAME>' '<USER>' '<SSH_PORT>' '<PRIVATE_KEY>' >> ~/.ssh/config
+
+# List the keys authorized on a server (fingerprints)
+ssh <HOST> 'cat ~/.ssh/authorized_keys' | ssh-keygen -lf -
+
+# Remove a public key from a server's authorized_keys (keeps a .bak)
+ssh <HOST> "cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak && grep -vF '$(cut -d' ' -f2 <PUBLIC_KEY>)' ~/.ssh/authorized_keys.bak > ~/.ssh/authorized_keys"
+
+# Disable password login on the server (run on the server, after key login works)
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/10-no-passwords.conf && sudo sshd -t && (sudo systemctl reload ssh || sudo systemctl reload sshd)
+
+# Copy the public key to the clipboard (macOS)
+pbcopy < <PUBLIC_KEY>
+
+# Fix permissions on ~/.ssh
+chmod 700 ~/.ssh && chmod 600 ~/.ssh/* && chmod 644 ~/.ssh/*.pub
+
+$ COMMENT: echo "$USER@$(hostname -s)"
+$ SSH_PORT: printf "22\n2222"
+$ USER: echo "$USER"
+
+
+
+% ssh, post-quantum, pq, kex, mlkem
+
+@ ssh-common
+
+# Show which key exchange is negotiated with a host
+ssh -v -o BatchMode=yes <HOST> exit 2>&1 | grep 'kex: algorithm'
+
+# Test whether a host supports post-quantum key exchange (ML-KEM)
+ssh -v -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256 <HOST> exit 2>&1 | grep -E 'kex: algorithm|no matching key exchange'
+
+# Connect using only post-quantum key exchange
+ssh -o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512 <HOST>
+
+# Connect with a specific key exchange algorithm
+ssh -o KexAlgorithms=<KEX> <HOST>
+
+# List supported key exchange algorithms
+ssh -Q kex
+
+# List supported key types
+ssh -Q key
+
+# Show effective client algorithm config for a host
+ssh -G <HOST> | grep -E '^(kexalgorithms|hostkeyalgorithms|pubkeyacceptedalgorithms|ciphers|macs) '
+
+# Show server's effective algorithm config (run on the server)
+sudo sshd -T | grep -E '^(kexalgorithms|hostkeyalgorithms|pubkeyacceptedalgorithms|ciphers|macs) '
+
+# Generate a post-quantum hybrid host key (run on the server)
+sudo ssh-keygen -t mldsa44-ed25519 -N '' -f /etc/ssh/ssh_host_mldsa44_ed25519_key
+
+
+
+% ssh, tunnel, port-forward, forwarding
+
+@ ssh-common
+
+# Local forward: localhost:<LOCAL_PORT> -> <TARGET_HOST>:<PORT> via the server (foreground)
+ssh -N -L <LOCAL_PORT>:<TARGET_HOST>:<PORT> <HOST>
+
+# Remote forward: server:<REMOTE_PORT> -> localhost:<PORT> (foreground)
+ssh -N -R <REMOTE_PORT>:localhost:<PORT> <HOST>
+
+# SOCKS proxy on localhost:<SOCKS_PORT> through the server (foreground)
+ssh -N -D <SOCKS_PORT> <HOST>
+
+# Local forward in the background (closable by control socket)
+ssh -fNM -S ~/.ssh/controlmasters/%r@%h:%p -o ExitOnForwardFailure=yes -L <LOCAL_PORT>:<TARGET_HOST>:<PORT> <HOST>
+
+# Remote forward in the background (closable by control socket)
+ssh -fNM -S ~/.ssh/controlmasters/%r@%h:%p -o ExitOnForwardFailure=yes -R <REMOTE_PORT>:localhost:<PORT> <HOST>
+
+# SOCKS proxy in the background (closable by control socket)
+ssh -fNM -S ~/.ssh/controlmasters/%r@%h:%p -o ExitOnForwardFailure=yes -D <SOCKS_PORT> <HOST>
+
+# Add a local forward to an existing background connection
+ssh -S ~/.ssh/controlmasters/<CONTROL_SOCKET> -O forward -L <LOCAL_PORT>:<TARGET_HOST>:<PORT> _
+
+# Cancel one local forward on an existing background connection
+ssh -S ~/.ssh/controlmasters/<CONTROL_SOCKET> -O cancel -L <LOCAL_PORT>:<TARGET_HOST>:<PORT> _
+
+# Check a background connection is alive
+ssh -S ~/.ssh/controlmasters/<CONTROL_SOCKET> -O check _
+
+# Close a background connection and all its forwards
+ssh -S ~/.ssh/controlmasters/<CONTROL_SOCKET> -O exit _
+
+# List ports ssh is listening on (open tunnels)
+lsof -nP -iTCP -sTCP:LISTEN -a -c ssh
+
+# Close the ssh process listening on a port
+kill $(lsof -tiTCP:<LISTENING_PORT> -sTCP:LISTEN -a -c ssh)
+
+# List running ssh tunnel processes
+pgrep -fl 'ssh .*-[LRD]'
+
+$ LOCAL_PORT: printf "8080\n3000\n5432\n3306\n6379\n5900\n9000"
+$ REMOTE_PORT: printf "8080\n3000\n2222\n9000"
+$ TARGET_HOST: printf "localhost\n127.0.0.1"
+
+
+
+% ssh, connect, remote, known_hosts
+
+@ ssh-common
+
+# Connect through a jump host
+ssh -J <JUMP_HOST> <HOST>
+
+# Run a single command on a remote host
+ssh <HOST> '<COMMAND>'
+
+# Connect with agent forwarding (use local keys on the remote host)
+ssh -A <HOST>
+
+# Connect with a specific key only
+ssh -i <PRIVATE_KEY> -o IdentitiesOnly=yes <HOST>
+
+# Connect with verbose debugging
+ssh -vvv <HOST>
+
+# Test GitHub authentication
+ssh -T git@github.com
+
+# Remove a host from known_hosts
+ssh-keygen -R <KNOWN_HOST>
+
+# Look up a host in known_hosts
+ssh-keygen -F <KNOWN_HOST>
+
+# Show a server's host key fingerprints without connecting
+ssh-keyscan <KNOWN_HOST> 2>/dev/null | ssh-keygen -lf -
+
+# Copy a file to a remote host
+scp <LOCAL_FILE> <HOST>:<REMOTE_PATH>
+
+# Copy a file from a remote host
+scp <HOST>:<REMOTE_PATH> <LOCAL_PATH>
+
+# Sync a directory to a remote host over ssh
+rsync -avz --progress -e ssh <LOCAL_PATH> <HOST>:<REMOTE_PATH>
+
+$ JUMP_HOST: grep -hE '^\s*Host\s' ~/.ssh/config 2>/dev/null | awk '{for(i=2;i<=NF;i++) print $i}' | grep -v '[*?!]'
+$ KNOWN_HOST: grep -hE "^\s*Host\s" ~/.ssh/config 2>/dev/null | awk "{for(i=2;i<=NF;i++) print \$i}" | grep -v "[*?!]"
+$ LOCAL_FILE: ls -a
+$ LOCAL_PATH: printf ".\n"
+
+
+
+% ssh, sign, verify, signature
+
+@ ssh-common
+
+# Sign a file with an SSH key (writes <file>.sig)
+ssh-keygen -Y sign -f <PRIVATE_KEY> -n file <INPUT_FILE>
+
+# Verify a file signature against an allowed_signers file
+ssh-keygen -Y verify -f <ALLOWED_SIGNERS> -I <IDENTITY> -n file -s <INPUT_FILE>.sig < <INPUT_FILE>
+
+# Add a public key to an allowed_signers file
+echo "<IDENTITY> $(cat <PUBLIC_KEY>)" >> <ALLOWED_SIGNERS>
+
+# Use an SSH key to sign git commits
+git config --global gpg.format ssh && git config --global user.signingkey <PUBLIC_KEY>
+
+$ INPUT_FILE: ls -a
+$ ALLOWED_SIGNERS: printf "$HOME/.ssh/allowed_signers\n"

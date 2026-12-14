@@ -1,37 +1,359 @@
-% gpg
+% gpg-common
 
-# gpg version
+$ SECRET_KEY: gpg -K --with-colons | awk -F: '$1=="sec"{s=1} $1=="fpr"&&s{f=$10;s=0} $1=="uid"&&f{print f "\t" $10; f=""}' --- --column 1 --delimiter '\t'
+$ PUBLIC_KEY: gpg -k --with-colons | awk -F: '$1=="pub"{s=1} $1=="fpr"&&s{f=$10;s=0} $1=="uid"&&f{print f "\t" $10; f=""}' --- --column 1 --delimiter '\t'
+$ RECIPIENT: gpg -k --with-colons | awk -F: '$1=="pub"{s=1} $1=="fpr"&&s{f=$10;s=0} $1=="uid"&&f{print f "\t" $10; f=""}' --- --column 1 --delimiter '\t'
+$ EXPIRY: printf "EXPIRY\tCOMMENT\n1y\t\n2y\t\n6m\t\nnever\t" --- --column 1 --headers 1 --delimiter '\t'
+$ KEYSERVER: printf "hkps://keys.openpgp.org\nhkps://keyserver.ubuntu.com"
+$ INPUT_FILE: ls -a
+
+
+
+% gpg, version, list, inspect
+
+@ gpg-common
+
+# gpg version and supported algorithms
 gpg --version
 
-# gpg generate key
-gpg --gen-key
+# List public keys
+gpg --list-keys --keyid-format long
 
-# list keys
-gpg --list-keys
+# List secret keys
+gpg --list-secret-keys --keyid-format long
 
-# distribute public key to key server
-gpg --keyserver <key_server> --send-keys <public_key>
+# Show fingerprints of a key and its subkeys
+gpg --fingerprint --with-subkey-fingerprints <PUBLIC_KEY>
 
-# export public key
-gpg --output <filename_gpg> --export <key_name>
+# Show keygrips (needed for gpg-agent and ssh)
+gpg --list-secret-keys --with-keygrip <SECRET_KEY>
 
-# import public key
-gpg --import <filename_gpg>
+# Inspect a key file without importing it
+gpg --show-keys <INPUT_FILE>
 
-# encrypt document
-gpg --output <output_filename_gpg> --encrypt --recipient <public_key> <input_filename>
+# Inspect the packets of an encrypted or signed file
+gpg --list-packets <INPUT_FILE>
 
-# decrypt document
-gpg --output <filename> --decrypt <filename_gpg>
 
-# make a signature
-gpg --output <filename_sig> --sign <filename>
 
-# verify signature
-gpg --output <filename> <filename> --decrypt <filename_sig>
+% gpg, keygen, generate
 
-# clearsign documents
-gpg --clearsign <filename>
+@ gpg-common
 
-# detach signature
-gpg --output <filename_sig> --detach-sig <filename>
+# Generate a key with defaults (Ed25519 sign + Curve25519 encrypt)
+gpg --quick-gen-key '<USER_ID>' default default <EXPIRY>
+
+# Generate a key interactively with all options
+gpg --full-gen-key --expert
+
+# Add a user ID (name/email) to a key
+gpg --quick-add-uid <SECRET_KEY> '<USER_ID>'
+
+# Revoke a user ID on a key
+gpg --quick-revoke-uid <SECRET_KEY> '<USER_ID>'
+
+# Add an Ed25519 signing subkey
+gpg --quick-add-key <SECRET_KEY> ed25519 sign <EXPIRY>
+
+# Add a Curve25519 encryption subkey
+gpg --quick-add-key <SECRET_KEY> cv25519 encr <EXPIRY>
+
+# Add an Ed25519 authentication subkey (for SSH)
+gpg --quick-add-key <SECRET_KEY> ed25519 auth <EXPIRY>
+
+# Change the passphrase of a key
+gpg --passwd <SECRET_KEY>
+
+# Change the expiry of the primary key
+gpg --quick-set-expire <SECRET_KEY> <EXPIRY>
+
+# Change the expiry of all subkeys
+gpg --quick-set-expire <SECRET_KEY> <EXPIRY> '*'
+
+# Edit a key interactively (trust, keytocard, primary uid, etc.)
+gpg --edit-key <SECRET_KEY>
+
+$ USER_ID: echo "$(id -F) <$(git config user.email)>"
+
+
+
+% gpg, primary, master, subkeys, offline
+
+@ gpg-common
+
+; Primary (master) key only certifies; day-to-day work uses subkeys.
+; Keep the primary secret offline; restore it only to add/renew subkeys or sign others' keys.
+
+# Generate a certify-only primary key with sign, encrypt (post-quantum) and auth subkeys
+gpg --quick-gen-key '<USER_ID>' ed25519 cert never
+FPR=$(gpg --list-keys --with-colons '<USER_ID>' | awk -F: '/^fpr/{print $10; exit}')
+gpg --quick-add-key "$FPR" ed25519 sign <EXPIRY>
+gpg --quick-add-key "$FPR" <ENCRYPT_ALGO> encr <EXPIRY>
+gpg --quick-add-key "$FPR" ed25519 auth <EXPIRY>
+gpg --list-secret-keys "$FPR"
+
+# Generate a certify-only primary key
+gpg --quick-gen-key '<USER_ID>' ed25519 cert never
+
+# Back up primary key, subkeys and public key to a directory (store it offline)
+mkdir -p <BACKUP_DIR> && chmod 700 <BACKUP_DIR>
+gpg --armor --export-secret-keys <SECRET_KEY> > <BACKUP_DIR>/<SECRET_KEY>.primary.asc
+gpg --armor --export-secret-subkeys <SECRET_KEY> > <BACKUP_DIR>/<SECRET_KEY>.subkeys.asc
+gpg --armor --export <SECRET_KEY> > <BACKUP_DIR>/<SECRET_KEY>.public.asc
+cp ~/.gnupg/openpgp-revocs.d/<SECRET_KEY>.rev <BACKUP_DIR>/ 2>/dev/null
+ls -l <BACKUP_DIR>
+
+# Remove only the primary secret key from this machine (after backing it up)
+gpg --delete-secret-keys '<SECRET_KEY>!'
+
+# Check whether the primary secret key is present ("sec#" means offline)
+gpg --list-secret-keys <SECRET_KEY>
+
+# Restore the primary secret key from backup
+gpg --import <INPUT_FILE>
+
+# Renew all subkeys (needs the primary secret key)
+gpg --quick-set-expire <SECRET_KEY> <EXPIRY> '*'
+
+# Move a subkey to a YubiKey/smartcard (in the prompt: key N, keytocard, save)
+gpg --edit-key <SECRET_KEY>
+
+$ USER_ID: echo "$(id -F) <$(git config user.email)>"
+$ ENCRYPT_ALGO: printf "ALGO\tCOMMENT\nky768_cv25519\tML-KEM-768 + X25519 (post-quantum, GnuPG 2.5+)\ncv25519\tCurve25519 (classic, works everywhere)\nky1024_cv448\tML-KEM-1024 + X448 (post-quantum, GnuPG 2.5+)" --- --column 1 --headers 1 --delimiter '\t'
+$ BACKUP_DIR: echo "$HOME/gpg-backup"
+
+
+
+% gpg, post-quantum, pq, kyber, mlkem
+
+@ gpg-common
+
+; GnuPG 2.5+: encryption is post-quantum (ML-KEM/Kyber hybrid); signatures are still classical.
+; Only GnuPG 2.5+ can decrypt messages sent to a Kyber subkey.
+
+# Generate a post-quantum key (ed25519 sign + ML-KEM-768/X25519 encrypt)
+gpg --quick-gen-key '<USER_ID>' ed25519 cert,sign <EXPIRY> && gpg --quick-add-key "$(gpg --list-keys --with-colons '<USER_ID>' | awk -F: '/^fpr/{print $10; exit}')" ky768_cv25519 encr <EXPIRY>
+
+# Generate a post-quantum key with GnuPG's preset (Brainpool P-384 sign + ML-KEM-768 encrypt)
+gpg --quick-gen-key '<USER_ID>' pqc default <EXPIRY>
+
+# Add a post-quantum encryption subkey to an existing key
+gpg --quick-add-key <SECRET_KEY> <PQ_ALGO> encr <EXPIRY>
+
+# Check which algorithm a file was encrypted with
+gpg --list-packets <INPUT_FILE> | grep 'pubkey enc'
+
+# List the public key algorithms this gpg supports
+gpg --version | grep -A1 '^Pubkey'
+
+$ USER_ID: echo "$(id -F) <$(git config user.email)>"
+$ PQ_ALGO: printf "ALGO\tCOMMENT\nky768_cv25519\tML-KEM-768 + X25519 (recommended)\nky1024_cv448\tML-KEM-1024 + X448\nky768_bp256\tML-KEM-768 + Brainpool P-256\nky1024_bp384\tML-KEM-1024 + Brainpool P-384\nky768_nistp256\tML-KEM-768 + NIST P-256\nky1024_nistp384\tML-KEM-1024 + NIST P-384" --- --column 1 --headers 1 --delimiter '\t'
+
+
+
+% gpg, encrypt, decrypt
+
+@ gpg-common
+
+# Encrypt a file for a recipient (binary .gpg)
+gpg --encrypt --recipient <RECIPIENT> --output <INPUT_FILE>.gpg <INPUT_FILE>
+
+# Encrypt a file for a recipient and yourself (ASCII .asc)
+gpg --encrypt --armor --recipient <RECIPIENT> --recipient <SECRET_KEY> --output <INPUT_FILE>.asc <INPUT_FILE>
+
+# Encrypt and sign a file
+gpg --encrypt --sign --armor --recipient <RECIPIENT> --local-user <SECRET_KEY> --output <INPUT_FILE>.asc <INPUT_FILE>
+
+# Encrypt a file with a password only (no keys, AES-256)
+gpg --symmetric --cipher-algo AES256 --output <INPUT_FILE>.gpg <INPUT_FILE>
+
+# Encrypt a text snippet for a recipient (ASCII output)
+printf '%s' '<TEXT>' | gpg --encrypt --armor --recipient <RECIPIENT>
+
+# Decrypt a file
+gpg --decrypt <INPUT_FILE> > <OUTPUT_FILE>
+
+# Decrypt a file to the terminal
+gpg --decrypt <INPUT_FILE>
+
+$ OUTPUT_FILE: echo "<INPUT_FILE>" | sed -E 's/\.(gpg|asc|pgp)$//'
+
+
+
+% gpg, sign, verify, signature
+
+@ gpg-common
+
+# Create a detached ASCII signature (<file>.asc)
+gpg --armor --detach-sign --local-user <SECRET_KEY> <INPUT_FILE>
+
+# Create a clearsigned text file
+gpg --clearsign --local-user <SECRET_KEY> <INPUT_FILE>
+
+# Create a signed file (signature and data in one)
+gpg --sign --local-user <SECRET_KEY> --output <INPUT_FILE>.gpg <INPUT_FILE>
+
+# Verify a detached signature
+gpg --verify <SIGNATURE_FILE> <INPUT_FILE>
+
+# Verify a clearsigned or signed file
+gpg --verify <SIGNATURE_FILE>
+
+# Use a GPG key to sign git commits
+git config --global user.signingkey <SECRET_KEY> && git config --global commit.gpgsign true && git config --global gpg.format openpgp
+
+$ SIGNATURE_FILE: ls -a | grep -E '\.(asc|sig|gpg)$' || ls -a
+
+
+
+% gpg, import, export, backup
+
+@ gpg-common
+
+# Export a public key (ASCII)
+gpg --armor --export <PUBLIC_KEY> > <PUBLIC_KEY>.pub.asc
+
+# Export a minimal public key (no third-party signatures)
+gpg --armor --export-options export-minimal --export <PUBLIC_KEY> > <PUBLIC_KEY>.pub.asc
+
+# Export a secret key for backup (ASCII)
+gpg --armor --export-secret-keys <SECRET_KEY> > <SECRET_KEY>.secret.asc
+
+# Export only the secret subkeys (keep the primary key offline)
+gpg --armor --export-secret-subkeys <SECRET_KEY> > <SECRET_KEY>.subkeys.asc
+
+# Export trust settings
+gpg --export-ownertrust > ownertrust.txt
+
+# Import a key file
+gpg --import <INPUT_FILE>
+
+# Import trust settings
+gpg --import-ownertrust < <INPUT_FILE>
+
+# Export the authentication subkey as an SSH public key
+gpg --export-ssh-key <SECRET_KEY>
+
+# Copy the public key to the clipboard (macOS)
+gpg --armor --export <PUBLIC_KEY> | pbcopy
+
+# Delete a public key
+gpg --delete-keys <PUBLIC_KEY>
+
+# Delete a secret and public key
+gpg --delete-secret-and-public-key <SECRET_KEY>
+
+
+
+% gpg, ssh, gpg-agent, auth
+
+@ gpg-common
+
+; Persist the SSH_AUTH_SOCK export via `chezmoi edit ~/.zshrc` if you keep this setup.
+
+# Turn on SSH support in gpg-agent
+grep -qx enable-ssh-support ~/.gnupg/gpg-agent.conf 2>/dev/null || echo enable-ssh-support >> ~/.gnupg/gpg-agent.conf
+gpgconf --kill gpg-agent
+
+# Allow an authentication subkey to be used for SSH
+echo <AUTH_KEYGRIP> >> ~/.gnupg/sshcontrol
+
+# Use gpg-agent as the SSH agent in this shell
+export SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket)
+gpg-connect-agent updatestartuptty /bye >/dev/null
+
+# Switch this shell back to the macOS SSH agent
+export SSH_AUTH_SOCK=$(launchctl getenv SSH_AUTH_SOCK)
+
+# List keys gpg-agent offers to SSH
+SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket) ssh-add -l
+
+# Print the SSH public key for a GPG authentication subkey
+gpg --export-ssh-key <SECRET_KEY>
+
+# Copy the GPG authentication key to a server's authorized_keys
+gpg --export-ssh-key <SECRET_KEY> | ssh <HOST> 'umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+
+# Fix pinentry not appearing for SSH (point it at this terminal)
+gpg-connect-agent updatestartuptty /bye
+
+# Show keygrips of authentication subkeys
+gpg --list-secret-keys --with-keygrip
+
+$ AUTH_KEYGRIP: gpg -K --with-colons --with-keygrip | awk -F: '$1=="sec"{u=""} $1=="uid"&&u==""{u=$10} $1=="ssb"{a=($12~/a/)} $1=="grp"&&a{print $10 "\t" u; a=0}' --- --column 1 --delimiter '\t' --header "Authentication subkeys"
+$ HOST: grep -hE '^\s*Host\s' ~/.ssh/config 2>/dev/null | awk '{for(i=2;i<=NF;i++) print $i}' | grep -v '[*?!]'
+
+
+
+% gpg, keyserver, wkd, trust
+
+@ gpg-common
+
+# Publish a public key to a keyserver
+gpg --keyserver <KEYSERVER> --send-keys <PUBLIC_KEY>
+
+# Fetch a key by fingerprint from a keyserver
+gpg --keyserver <KEYSERVER> --recv-keys <FINGERPRINT>
+
+# Search a keyserver by email
+gpg --keyserver <KEYSERVER> --search-keys <EMAIL>
+
+# Find a key by email (WKD, then keyserver)
+gpg --auto-key-locate clear,wkd,keyserver --locate-keys <EMAIL>
+
+# Refresh all keys from a keyserver (picks up revocations and new expiry)
+gpg --keyserver <KEYSERVER> --refresh-keys
+
+# Sign (certify) someone else's key
+gpg --quick-sign-key <PUBLIC_KEY>
+
+# Sign someone else's key locally only (not exportable)
+gpg --quick-lsign-key <PUBLIC_KEY>
+
+# Set owner trust on a key (interactive)
+gpg --edit-key <PUBLIC_KEY> trust
+
+
+
+% gpg, revoke, revocation
+
+@ gpg-common
+
+# Create a revocation certificate
+gpg --output <SECRET_KEY>.rev.asc --gen-revoke <SECRET_KEY>
+
+# List auto-generated revocation certificates
+ls ~/.gnupg/openpgp-revocs.d/
+
+# Revoke a key by importing its revocation certificate
+gpg --import <INPUT_FILE>
+
+# Publish a revoked key to a keyserver
+gpg --keyserver <KEYSERVER> --send-keys <PUBLIC_KEY>
+
+
+
+% gpg, agent, troubleshoot, card
+
+@ gpg-common
+
+# Fix "Inappropriate ioctl for device" (pinentry can't find the terminal)
+export GPG_TTY=$(tty)
+
+# Reload gpg-agent (forget cached passphrases)
+gpg-connect-agent reloadagent /bye
+
+# Restart gpg-agent
+gpgconf --kill gpg-agent
+
+# Restart all GnuPG daemons
+gpgconf --kill all
+
+# List GnuPG components and paths
+gpgconf --list-components
+
+# Test signing works
+echo test | gpg --clearsign
+
+# Show smartcard / YubiKey status
+gpg --card-status
