@@ -87,8 +87,14 @@ $ INPUT_PEM:    ls -a | grep -e "\(.pem\)"             || ls -a
 # Random base64 string of exactly N characters
 openssl rand -base64 $(( <LENGTH> * 3 / 4 + 3 )) | tr -d '\n' | head -c <LENGTH>; echo
 
-# Random URL-safe base64 string of exactly N characters (no + / =)
+# Random base64url string of exactly N characters (URL-safe, no + / =)
 openssl rand -base64 $(( <LENGTH> * 3 / 4 + 3 )) | tr -d '\n=' | tr '+/' '-_' | head -c <LENGTH>; echo
+
+# Random base64url encoding of N random bytes (no padding)
+openssl rand -base64 <BYTES> | tr -d '\n=' | tr '+/' '-_'; echo
+
+# Random 256-bit base64url secret (43 chars; JWT/PKCE/API tokens)
+openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'; echo
 
 # Random alphanumeric string of exactly N characters
 openssl rand -base64 $(( <LENGTH> * 2 )) | tr -dc 'A-Za-z0-9' | head -c <LENGTH>; echo
@@ -108,7 +114,7 @@ openssl rand -out <OUTPUT_FILE> <BYTES>
 # Hash a password for /etc/shadow (SHA-512 crypt)
 openssl passwd -6 -stdin
 
-$ LENGTH: printf "LENGTH\tCOMMENT\n16\t\n24\t\n32\t\n43\t\n64\t\n" --- --column 1 --headers 1 --delimiter '\t'
+$ LENGTH: printf "LENGTH\tCOMMENT\n16\t96 bits\n22\t128 bits\n32\t192 bits\n43\t256 bits (= 32 bytes unpadded)\n64\t384 bits\n86\t512 bits (= 64 bytes unpadded)\n128\t768 bits" --- --column 1 --headers 1 --delimiter '\t'
 $ BYTES: printf "BYTES\tCOMMENT\n16\t128 bits\n24\t192 bits\n32\t256 bits\n48\t384 bits\n64\t512 bits" --- --column 1 --headers 1 --delimiter '\t'
 
 
@@ -123,6 +129,24 @@ printf '%s' '<STRING>' | openssl base64 -d -A; echo
 
 # Base64url encode a string (no padding)
 printf '%s' '<STRING>' | openssl base64 -A | tr '+/' '-_' | tr -d '='; echo
+
+# Base64url decode a string (padding optional)
+s=$(printf '%s' '<STRING>' | tr '_-' '/+'); while [ $(( ${#s} % 4 )) -ne 0 ]; do s="$s="; done; printf '%s' "$s" | openssl base64 -d -A; echo
+
+# Base64url encode a file (no padding)
+openssl base64 -A -in <INPUT_FILE> | tr '+/' '-_' | tr -d '='; echo
+
+# Base64url decode a file
+s=$(tr -d '\n' < <INPUT_FILE> | tr '_-' '/+'); while [ $(( ${#s} % 4 )) -ne 0 ]; do s="$s="; done; printf '%s' "$s" | openssl base64 -d -A -out <OUTPUT_FILE>
+
+# Convert base64 to base64url
+printf '%s' '<STRING>' | tr '+/' '-_' | tr -d '='; echo
+
+# Convert base64url to base64 (adds padding)
+s=$(printf '%s' '<STRING>' | tr '_-' '/+'); while [ $(( ${#s} % 4 )) -ne 0 ]; do s="$s="; done; echo "$s"
+
+# HMAC-SHA256 as base64url (JWT HS256 signature)
+printf '%s' '<STRING>' | openssl dgst -sha256 -hmac '<KEY>' -binary | openssl base64 -A | tr '+/' '-_' | tr -d '='; echo
 
 # Base64 encode a file (single line)
 openssl base64 -A -in <INPUT_FILE>; echo

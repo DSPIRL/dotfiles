@@ -1,0 +1,122 @@
+% hash-common
+
+$ ALGO: printf "ALGO\tCOMMENT\n256\tSHA-256\n512\tSHA-512\n384\tSHA-384\n224\tSHA-224\n512256\tSHA-512/256\n512224\tSHA-512/224\n1\tSHA-1 (legacy)" --- --column 1 --headers 1 --delimiter '\t'
+$ FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
+$ FILES: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort --- --multi
+$ CHECKSUM_FILE: ls -a | grep -iE 'sum|\.sha[0-9]*$|\.md5$' || ls -a
+$ DIR: find . -maxdepth 2 -type d ! -path '*/.git*' | sort
+
+
+
+% hash, sha, shasum
+
+@ hash-common
+
+# SHA hash of stdin as 0x-prefixed uppercase hex
+shasum -a <ALGO> | awk '{print "0x" toupper($1)}'
+
+# SHA hash of a string as 0x-prefixed uppercase hex
+printf '%s' '<STRING>' | shasum -a <ALGO> | awk '{print "0x" toupper($1)}'
+
+# SHA hash of a file as 0x-prefixed uppercase hex
+shasum -a <ALGO> <FILE> | awk '{print "0x" toupper($1)}'
+
+# SHA hash of a string (lowercase hex)
+printf '%s' '<STRING>' | shasum -a <ALGO> | awk '{print $1}'
+
+# SHA hash of a file (lowercase hex)
+shasum -a <ALGO> <FILE> | awk '{print $1}'
+
+# SHA hash of several files
+shasum -a <ALGO> <FILES>
+
+# SHA hash of the clipboard contents (macOS)
+pbpaste | shasum -a <ALGO> | awk '{print $1}'
+
+# SHA hash of a URL's contents without saving it
+curl -fsSL '<URL>' | shasum -a <ALGO> | awk '{print $1}'
+
+# SHA-256 hash of a string as base64 (SRI / Subresource Integrity style)
+printf '%s' '<STRING>' | openssl dgst -sha256 -binary | openssl base64 -A; echo
+
+# SHA-384 Subresource Integrity value for a file (integrity="sha384-...")
+echo "sha384-$(openssl dgst -sha384 -binary <FILE> | openssl base64 -A)"
+
+
+
+% hash, md5
+
+@ hash-common
+
+; MD5 is broken for security; use it only for non-adversarial checks (legacy checksums, cache keys, dedup).
+
+# MD5 hash of a string
+md5 -s '<STRING>'
+
+# MD5 hash of a string as 0x-prefixed uppercase hex
+printf '%s' '<STRING>' | md5 -q | awk '{print "0x" toupper($1)}'
+
+# MD5 hash of a file
+md5 -q <FILE>
+
+# MD5 hash of a file as 0x-prefixed uppercase hex
+md5 -q <FILE> | awk '{print "0x" toupper($1)}'
+
+# MD5 hash of several files
+md5sum <FILES>
+
+# MD5 hash of stdin
+md5 -q
+
+# Create an MD5 checksum file for the selected files
+md5sum <FILES> > MD5SUMS
+
+# Verify files against an MD5 checksum file
+md5sum -c <CHECKSUM_FILE>
+
+
+
+% hash, checksum, verify, integrity
+
+@ hash-common
+
+# Create a checksum file for the selected files
+shasum -a <ALGO> <FILES> > SHA<ALGO>SUMS
+
+# Create a checksum file for every file under a directory (saved inside it)
+(cd <DIR> && find . -type f ! -name 'SHA*SUMS' ! -name '.DS_Store' -print0 | sort -z | xargs -0 shasum -a <ALGO> > SHA<ALGO>SUMS)
+
+# Verify a directory against its checksum file
+(cd <DIR> && shasum -a <ALGO> -c SHA<ALGO>SUMS)
+
+# Verify files against a checksum file
+shasum -a <ALGO> -c <CHECKSUM_FILE>
+
+# Verify files against a checksum file, showing only failures
+shasum -a <ALGO> -c --quiet <CHECKSUM_FILE>
+
+# Verify a file against an expected hash (accepts 0x prefix and any case)
+[ "$(shasum -a <ALGO> <FILE> | cut -d' ' -f1)" = "$(printf '%s' '<EXPECTED>' | sed 's/^0[xX]//' | tr 'A-F' 'a-f')" ] && echo MATCH || echo MISMATCH
+
+# Verify a file against an expected MD5 (accepts 0x prefix and any case)
+[ "$(md5 -q <FILE>)" = "$(printf '%s' '<EXPECTED>' | sed 's/^0[xX]//' | tr 'A-F' 'a-f')" ] && echo MATCH || echo MISMATCH
+
+# Single hash for a whole directory (contents and file names)
+(cd <DIR> && find . -type f ! -name '.DS_Store' -print0 | sort -z | xargs -0 shasum -a <ALGO> | shasum -a <ALGO> | awk '{print $1}')
+
+# Compare two files by hash
+[ "$(shasum -a 256 <FILE> | cut -d' ' -f1)" = "$(shasum -a 256 <OTHER_FILE> | cut -d' ' -f1)" ] && echo SAME || echo DIFFERENT
+
+# Find duplicate files in a directory by SHA-256
+find <DIR> -type f ! -name '.DS_Store' -print0 | xargs -0 shasum -a 256 | sort | awk '{h=$1; $1=""; if (h==p) {print pf; print substr($0,2)} p=h; pf=substr($0,2)}' | uniq
+
+# CRC32 of a file (zip/PNG style)
+crc32 <FILE>
+
+# POSIX cksum (CRC and byte count)
+cksum <FILE>
+
+# Fast non-cryptographic hash of a file (xxHash 128-bit)
+xxhsum -H2 <FILE>
+
+$ OTHER_FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
