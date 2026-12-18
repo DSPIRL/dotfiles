@@ -1,0 +1,489 @@
+% gh-common
+
+; Commands without -R act on the repo of the current directory.
+
+$ PR: gh pr list --limit 50 --json number,title,headRefName,author -q '.[] | "\(.number)\t\(.title)\t\(.headRefName)\t\(.author.login)"' --- --column 1 --delimiter '\t'
+$ ISSUE: gh issue list --limit 50 --json number,title,labels -q '.[] | "\(.number)\t\(.title)\t\([.labels[].name] | join(","))"' --- --column 1 --delimiter '\t'
+$ RUN: gh run list --limit 30 --json databaseId,workflowName,headBranch,status,conclusion,displayTitle -q '.[] | "\(.databaseId)\t\(.workflowName)\t\(.headBranch)\t\(if .status == "completed" then .conclusion else .status end)\t\(.displayTitle)"' --- --column 1 --delimiter '\t'
+$ FAILED_RUN: gh run list --limit 30 --status failure --json databaseId,workflowName,headBranch,displayTitle -q '.[] | "\(.databaseId)\t\(.workflowName)\t\(.headBranch)\t\(.displayTitle)"' --- --column 1 --delimiter '\t'
+$ WORKFLOW: gh workflow list --json name -q '.[].name'
+$ TAG: gh release list --limit 30 --json tagName,name,isLatest -q '.[] | "\(.tagName)\t\(.name)\(if .isLatest then "\t(latest)" else "" end)"' --- --column 1 --delimiter '\t'
+$ GIT_TAG: git tag --sort=-creatordate
+$ REPO: gh repo list --limit 200 --json nameWithOwner,description -q '.[] | "\(.nameWithOwner)\t\(.description // "")"' --- --column 1 --delimiter '\t'
+$ BRANCH: git branch --format='%(refname:short)'
+$ BASE: git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
+$ STATE: printf "open\nclosed\nmerged\nall"
+$ ISSUE_STATE: printf "open\nclosed\nall"
+$ VISIBILITY: printf "private\npublic\ninternal"
+
+
+
+% gh, github, auth
+
+@ gh-common
+
+# Show login status for every host
+gh auth status
+
+# Log in to GitHub in the browser
+gh auth login --web --git-protocol ssh
+
+# Log in to a GitHub Enterprise host
+gh auth login --hostname '<HOST>' --web
+
+# Print the current auth token
+gh auth token
+
+# Use the gh token for another command
+GITHUB_TOKEN="$(gh auth token)" <COMMAND>
+
+# Add scopes to the current token
+gh auth refresh --scopes '<SCOPES>'
+
+# Switch the active GitHub account
+gh auth switch
+
+# Let git use gh as its credential helper
+gh auth setup-git
+
+# Show the logged-in username
+gh api user --jq .login
+
+$ SCOPES: printf "read:packages\nwrite:packages\ndelete_repo\nadmin:public_key\nworkflow\nproject"
+
+
+
+% gh, github, repo, clone, fork, browse
+
+@ gh-common
+
+# Clone one of my repos
+gh repo clone <REPO>
+
+# Clone any repo
+gh repo clone '<OWNER_REPO>'
+
+# Clone a repo shallowly (args after -- go to git)
+gh repo clone '<OWNER_REPO>' -- --depth 1
+
+# Show a repo's description and README
+gh repo view '<OWNER_REPO>'
+
+# Show the current repo's description and README
+gh repo view
+
+# Show repo metadata as JSON
+gh repo view '<OWNER_REPO>' --json nameWithOwner,description,defaultBranchRef,stargazerCount,pushedAt,licenseInfo | jq
+
+# List my repos
+gh repo list --limit 100
+
+# List an owner's repos sorted by recent push
+gh repo list '<OWNER>' --limit 50 --json nameWithOwner,pushedAt -q 'sort_by(.pushedAt) | reverse | .[] | "\(.pushedAt[:10])\t\(.nameWithOwner)"'
+
+# Create a repo from the current directory and push it
+gh repo create '<NAME>' --<VISIBILITY> --source . --remote origin --push
+
+# Create an empty repo and clone it
+gh repo create '<NAME>' --<VISIBILITY> --clone
+
+# Fork a repo and clone the fork
+gh repo fork '<OWNER_REPO>' --clone
+
+# Fork the current repo and add it as a remote
+gh repo fork --remote
+
+# Sync the default branch of my fork with its upstream
+gh repo sync
+
+# Set the default repo for gh in this checkout (for forks)
+gh repo set-default
+
+# Open the current repo in the browser
+gh browse
+
+# Open a file at a line in the browser
+gh browse '<FILE>:<LINE>'
+
+# Open the repo's settings in the browser
+gh browse --settings
+
+# Open another repo in the browser
+gh browse -R '<OWNER_REPO>'
+
+# Print a repo URL instead of opening it
+gh browse --no-browser
+
+$ FILE: git ls-files
+
+
+
+% gh, github, pr, pull request
+
+@ gh-common
+
+# List open PRs
+gh pr list
+
+# List PRs in another repo
+gh pr list -R '<OWNER_REPO>' --state <STATE> --limit 30
+
+# List my open PRs
+gh pr list --author '@me'
+
+# List PRs waiting for my review
+gh pr list --search 'review-requested:@me'
+
+# Show PRs relevant to me in this repo
+gh pr status
+
+# View a PR
+gh pr view <PR>
+
+# View a PR with its comments
+gh pr view <PR> --comments
+
+# View a PR in the browser
+gh pr view <PR> --web
+
+# View a PR in another repo
+gh pr view '<NUMBER>' -R '<OWNER_REPO>'
+
+# Check out a PR locally
+gh pr checkout <PR>
+
+# Show a PR's diff
+gh pr diff <PR>
+
+# Show the files a PR changes
+gh pr diff <PR> --name-only
+
+# Show a PR's checks
+gh pr checks <PR>
+
+# Watch a PR's checks until they finish
+gh pr checks <PR> --watch --fail-fast
+
+# Create a PR, filling title and body from commits
+gh pr create --fill
+
+# Create a PR against a base branch
+gh pr create --fill --base <BASE>
+
+# Create a draft PR
+gh pr create --fill --draft
+
+# Create a PR with a title and body
+gh pr create --title '<TITLE>' --body '<BODY>'
+
+# Create a PR in the browser
+gh pr create --web
+
+# Mark a draft PR as ready for review
+gh pr ready <PR>
+
+# Turn a PR back into a draft
+gh pr ready <PR> --undo
+
+# Approve a PR
+gh pr review <PR> --approve
+
+# Request changes on a PR
+gh pr review <PR> --request-changes --body '<BODY>'
+
+# Comment on a PR
+gh pr comment <PR> --body '<BODY>'
+
+# Request reviewers on a PR
+gh pr edit <PR> --add-reviewer '<REVIEWERS>'
+
+# Squash-merge a PR and delete its branch
+gh pr merge <PR> --squash --delete-branch
+
+# Rebase-merge a PR and delete its branch
+gh pr merge <PR> --rebase --delete-branch
+
+# Squash-merge a PR automatically once checks pass
+gh pr merge <PR> --auto --squash --delete-branch
+
+# Update a PR branch with its base
+gh pr update-branch <PR>
+
+# Close a PR
+gh pr close <PR>
+
+# Reopen a PR
+gh pr reopen <PR>
+
+
+
+% gh, github, actions, run, workflow, ci
+
+@ gh-common
+
+# List recent workflow runs
+gh run list
+
+# List runs for the current branch
+gh run list --branch "$(git branch --show-current)"
+
+# List runs in another repo
+gh run list -R '<OWNER_REPO>' --limit 20
+
+# List runs of a workflow
+gh run list --workflow '<WORKFLOW>'
+
+# View a run summary
+gh run view <RUN>
+
+# View the logs of a run's failed steps
+gh run view <FAILED_RUN> --log-failed
+
+# View a run's full log
+gh run view <RUN> --log
+
+# View a run in the browser
+gh run view <RUN> --web
+
+# Watch a run until it finishes
+gh run watch <RUN> --exit-status
+
+# Rerun only the failed jobs of a run
+gh run rerun <FAILED_RUN> --failed
+
+# Rerun a whole run with debug logging
+gh run rerun <RUN> --debug
+
+# Cancel a run
+gh run cancel <RUN>
+
+# Download a run's artifacts
+gh run download <RUN> --dir '<DIR>'
+
+# List workflows
+gh workflow list
+
+# Trigger a workflow on a branch
+gh workflow run '<WORKFLOW>' --ref '<BRANCH>'
+
+# Trigger a workflow with inputs
+gh workflow run '<WORKFLOW>' --ref '<BRANCH>' -f '<KEY>=<VALUE>'
+
+# Show the latest run of a workflow
+gh run list --workflow '<WORKFLOW>' --limit 1
+
+$ DIR: echo 'artifacts'
+
+
+
+% gh, github, issue
+
+@ gh-common
+
+# List open issues
+gh issue list
+
+# List issues in another repo
+gh issue list -R '<OWNER_REPO>' --state <ISSUE_STATE> --limit 30
+
+# List issues assigned to me
+gh issue list --assignee '@me'
+
+# List issues with a label
+gh issue list --label '<LABEL>'
+
+# Show issues relevant to me in this repo
+gh issue status
+
+# View an issue
+gh issue view <ISSUE>
+
+# View an issue with its comments
+gh issue view <ISSUE> --comments
+
+# View an issue in another repo
+gh issue view '<NUMBER>' -R '<OWNER_REPO>'
+
+# Create an issue
+gh issue create --title '<TITLE>' --body '<BODY>'
+
+# Create an issue in the browser
+gh issue create --web
+
+# Comment on an issue
+gh issue comment <ISSUE> --body '<BODY>'
+
+# Close an issue
+gh issue close <ISSUE> --comment '<BODY>'
+
+# Create a branch for an issue and check it out
+gh issue develop <ISSUE> --checkout
+
+$ LABEL: gh label list --limit 100 --json name -q '.[].name'
+
+
+
+% gh, github, release, download
+
+@ gh-common
+
+# List releases
+gh release list
+
+# List releases in another repo
+gh release list -R '<OWNER_REPO>' --limit 20
+
+# View a release
+gh release view <TAG>
+
+# View the latest release of another repo
+gh release view -R '<OWNER_REPO>'
+
+# Download the latest release's assets matching a pattern from another repo
+gh release download -R '<OWNER_REPO>' --pattern '<PATTERN>' --dir '<DIR>'
+
+# Download a release's assets matching a pattern from another repo
+gh release download -R '<OWNER_REPO>' '<REMOTE_TAG>' --pattern '<PATTERN>' --dir '<DIR>'
+
+# Download a release's assets matching a pattern
+gh release download <TAG> --pattern '<PATTERN>' --dir '<DIR>'
+
+# Download a release's source tarball
+gh release download <TAG> --archive tar.gz
+
+# Create a release from an existing tag with generated notes
+gh release create <GIT_TAG> --verify-tag --generate-notes
+
+# Create a release with assets
+gh release create <GIT_TAG> --verify-tag --generate-notes <FILES>
+
+# Create a draft release
+gh release create <GIT_TAG> --verify-tag --generate-notes --draft
+
+# Upload assets to an existing release
+gh release upload <TAG> <FILES> --clobber
+
+$ REMOTE_TAG: gh release list -R '<OWNER_REPO>' --limit 30 --json tagName,name -q '.[] | "\(.tagName)\t\(.name)"' --- --column 1 --delimiter '\t'
+$ PATTERN: printf "*darwin*arm64*\n*macos*\n*linux*x86_64*\n*linux*amd64*\n*.tar.gz\n*.zip\n*.deb\n*checksums*"
+$ DIR: echo '.'
+$ FILES: find . -maxdepth 2 -type f ! -path './.git/*' ! -name '.DS_Store' | sed 's|^\./||' | sort --- --multi
+
+
+
+% gh, github, api, graphql, jq
+
+@ gh-common
+
+; {owner} and {repo} are filled in from the current repo.
+
+# GET a REST endpoint
+gh api '<ENDPOINT>'
+
+# GET a REST endpoint and filter with jq
+gh api '<ENDPOINT>' --jq '<JQ_FILTER>'
+
+# GET every page of a REST endpoint
+gh api --paginate '<ENDPOINT>' --jq '<JQ_FILTER>'
+
+# GET every page as one JSON array
+gh api --paginate --slurp '<ENDPOINT>' | jq 'add'
+
+# GET a REST endpoint with query parameters
+gh api -X GET '<ENDPOINT>' -f '<KEY>=<VALUE>'
+
+# Send a POST with fields
+gh api -X POST '<ENDPOINT>' -f '<KEY>=<VALUE>'
+
+# Show response headers (rate limit, pagination)
+gh api -i '<ENDPOINT>'
+
+# Show my API rate limit
+gh api rate_limit --jq '.resources.core'
+
+# Run a GraphQL query
+gh api graphql -f query='<GRAPHQL>'
+
+# List the current repo's open issue titles
+gh api --paginate 'repos/{owner}/{repo}/issues?state=open&per_page=100' --jq '.[] | select(.pull_request | not) | "#\(.number)\t\(.title)"'
+
+$ ENDPOINT: printf "user\nrepos/{owner}/{repo}\nrepos/{owner}/{repo}/pulls\nrepos/{owner}/{repo}/issues\nrepos/{owner}/{repo}/releases\nrepos/{owner}/{repo}/actions/runs\nuser/repos\nnotifications"
+$ JQ_FILTER: printf ".\n.[]\n.[].name\n.[].full_name\nkeys\nlength"
+$ GRAPHQL: echo 'query { viewer { login } }'
+
+
+
+% gh, github, search
+
+@ gh-common
+
+# Search repositories
+gh search repos '<QUERY>' --limit 20
+
+# Search repositories by language, sorted by stars
+gh search repos '<QUERY>' --language '<LANGUAGE>' --sort stars --limit 20
+
+# Search code
+gh search code '<QUERY>' --limit 20
+
+# Search code in a language
+gh search code '<QUERY>' --language '<LANGUAGE>' --limit 20
+
+# Search code in one repo
+gh search code '<QUERY>' --repo '<OWNER_REPO>'
+
+# Search issues
+gh search issues '<QUERY>' --state open --limit 20
+
+# Search PRs
+gh search prs '<QUERY>' --state open --limit 20
+
+# Search commits
+gh search commits '<QUERY>' --limit 20
+
+# Show my open PRs across GitHub
+gh search prs --author '@me' --state open
+
+# Show PRs where my review is requested across GitHub
+gh search prs --review-requested '@me' --state open
+
+$ LANGUAGE: printf "go\nrust\npython\ntypescript\nshell\nnix\nlua\nswift"
+
+
+
+% gh, github, secret, variable, misc
+
+@ gh-common
+
+# List repo secrets
+gh secret list
+
+# List secrets of another repo
+gh secret list -R '<OWNER_REPO>'
+
+# Set a repo secret (prompts for the value)
+gh secret set '<SECRET_NAME>'
+
+# Set a repo secret from a file
+gh secret set '<SECRET_NAME>' < '<FILE>'
+
+# Delete a repo secret
+gh secret delete '<SECRET_NAME>'
+
+# List repo variables
+gh variable list
+
+# Set a repo variable
+gh variable set '<VARIABLE_NAME>' --body '<VALUE>'
+
+# Create a secret gist from a file
+gh gist create '<FILE>'
+
+# List my gists
+gh gist list
+
+# List installed gh extensions
+gh extension list
+
+$ SECRET_NAME: gh secret list --json name -q '.[].name'
+$ VARIABLE_NAME: gh variable list --json name -q '.[].name'
+$ FILE: find . -maxdepth 2 -type f ! -path './.git/*' ! -name '.DS_Store' | sed 's|^\./||' | sort

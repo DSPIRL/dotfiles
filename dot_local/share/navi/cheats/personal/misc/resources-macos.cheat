@@ -1,0 +1,144 @@
+% resources-macos-common
+
+$ PID: printf 'PID\tCOMMAND\n'; ps -Ao pid=,comm= | sed -E 's/^ *([0-9]+) +/\1\t/' --- --column 1 --headers 1 --delimiter '\t'
+$ PROCESS_NAME: ps -Axco comm= | sort -u
+$ MOUNT: df -h | tail -n +2 | awk '{print $NF}' | sort -u
+$ DIR: printf '.\n%s\n/\n' "$HOME"; find . -maxdepth 2 -type d ! -path '*/.git*' ! -name '.' | sort
+$ N: printf "10\n20\n50"
+$ SNAPSHOT_DATE: tmutil listlocalsnapshotdates / | tail -n +2
+
+
+
+% process, ps, cpu, memory, macos
+
+@ resources-macos-common
+
+# Top processes by memory (RSS in KB)
+ps -Ao pid,ppid,%mem,rss,comm -m | head -n <N>
+
+# Top processes by CPU
+ps -Ao pid,ppid,%cpu,time,comm -r | head -n <N>
+
+# One-shot top snapshot sorted by memory
+top -l 1 -s 0 -o mem -n <N> -stats pid,command,mem,cpu,threads,state
+
+# One-shot top snapshot sorted by CPU (second sample, so CPU is accurate)
+top -l 2 -s 1 -o cpu -n <N> -stats pid,command,cpu,mem,threads,state | awk '/^Processes:/{n++} n==2'
+
+# List processes matching a pattern with their full command line
+pgrep -fl '<PATTERN>'
+
+# Show which processes killall would signal (dry run)
+killall -s '<PROCESS_NAME>'
+
+# Process tree of a PID (parents and children; brew install pstree)
+pstree -p <PID>
+
+# Whole process tree (brew install pstree)
+pstree
+
+# Processes and their parents (no pstree)
+ps -Ao pid,ppid,user,comm
+
+# Users of a mounted filesystem (blocks unmount)
+fuser -cu <MOUNT>
+
+
+
+% memory, ram, swap, macos
+
+@ resources-macos-common
+
+# Memory pressure and free percentage
+memory_pressure | tail -n 1
+
+# Virtual memory statistics (pages)
+vm_stat
+
+# Virtual memory page counts in MB
+vm_stat | awk -v ps="$(pagesize)" '/^Pages/{gsub(/\./,"",$NF); printf "%-40s %10.0f MB\n", substr($0,1,index($0,":")), $NF*ps/1048576}'
+
+# Swap usage
+sysctl vm.swapusage
+
+# Installed RAM
+sysctl -n hw.memsize | awk '{printf "%.0f GB\n", $1/1073741824}'
+
+# Memory summary from top
+top -l 1 -s 0 -n 0 | grep -E '^(PhysMem|VM|Swap)'
+
+
+
+% limits, ulimit, files, macos
+
+@ resources-macos-common
+
+# Max open files limit for launchd (soft, hard)
+launchctl limit maxfiles
+
+# Kernel max open files, total and per process
+sysctl kern.maxfiles kern.maxfilesperproc
+
+# Open files in use, system-wide
+sysctl kern.num_files
+
+
+
+% disk, io, fs_usage, macos
+
+@ resources-macos-common
+
+# Live disk I/O of one process
+sudo fs_usage -w -f diskio <PID>
+
+# Live disk I/O of all processes
+sudo fs_usage -w -f diskio
+
+# Live filesystem calls of a process by name
+sudo fs_usage -w -f filesys '<PROCESS_NAME>'
+
+# Disk I/O statistics per disk every second
+iostat -d -w 1
+
+
+
+% disk, apfs, snapshot, timemachine, purgeable, macos
+
+@ resources-macos-common
+
+; brew's gdu installs as gdu-go; plain gdu is GNU du from coreutils.
+# Interactive disk usage browser (gdu)
+gdu-go <DIR>
+
+# Non-interactive disk usage summary (gdu)
+gdu-go -n -x <DIR>
+
+; Recent macOS no longer prints purgeable space here; Finder's Get Info still shows it.
+# Free space on the startup APFS container (and purgeable, on older macOS)
+diskutil info / | grep -E 'Container (Total|Free) Space|Volume (Used|Free) Space|Purgeable'
+
+# APFS containers and volumes with their sizes
+diskutil apfs list
+
+# List local Time Machine snapshots
+tmutil listlocalsnapshots /
+
+# List local Time Machine snapshot dates
+tmutil listlocalsnapshotdates /
+
+; List snapshots first with the cheats above.
+# Delete a local Time Machine snapshot by date
+sudo tmutil deletelocalsnapshots <SNAPSHOT_DATE>
+
+# Size of each user cache directory
+du -h -d1 ~/Library/Caches 2>/dev/null | sort -h | tail -n <N>
+
+# Size of user logs and Xcode derived data
+du -sh ~/Library/Logs ~/Library/Developer/Xcode/DerivedData 2>/dev/null
+
+# What brew cleanup would remove (dry run)
+brew cleanup -n
+
+; Dry run with the cheat above first.
+# Remove old brew downloads and versions
+brew cleanup

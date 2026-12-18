@@ -1,37 +1,243 @@
-% curl, http
+% curl-common
 
-# send a get http request
-curl <url>
+; Quote URLs: zsh treats ? and & as special characters.
 
-# send a http request
-curl -X <method> <url>
+$ METHOD: printf "GET\nPOST\nPUT\nPATCH\nDELETE\nHEAD\nOPTIONS"
+$ FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
+$ ALGO: printf "256\n512\n1"
+$ SOCKS_PORT: printf "1080\n9050"
 
-# send a http request and write the output to a file
-curl -X <method> <url> -o <filename>
 
-# send a get http request and follow redirects
-curl -L <url>
 
-# send a get http request exit with a non-zero status code on failure
-curl --fail <url>
+% curl, http, request
 
-# send an authenticated http request
-curl -u <username>:<password> -X <method> <url>
+@ curl-common
 
-# send a http request with a json body
-curl -X <method> <url>  -H 'Content-Type: application/json' -d '<json>'
+# Send a GET request
+curl -sS '<URL>'
 
-# send a http request with a form body
-curl <url> -d <bodykey>=<bodyvalue>
+# Send a request with a method
+curl -sS -X <METHOD> '<URL>'
 
-# send a http request and see the request as well as the response
-curl -v <url>
+# Send a request and save the response to a file
+curl -sS -X <METHOD> '<URL>' -o <OUTPUT_FILE>
 
-# send a http request with a body from a file
-curl -X <method> <url> --data-binary "@<file>"
+# Follow redirects
+curl -sSL '<URL>'
 
-# send a http request with a custom header
-curl -X <method> <url> -H "<headername>: <headervalue>"
+# Exit non-zero on HTTP errors (4xx/5xx), still printing the error body
+curl -sS --fail-with-body '<URL>'
 
-$ file: ls
-$ method: echo -e 'GET\nPOST\nPUT\nDELETE\nPATCH'
+# Send a request with a custom header
+curl -sS -X <METHOD> '<URL>' -H '<HEADER_NAME>: <HEADER_VALUE>'
+
+# Send a request with a body from a file
+curl -sS -X <METHOD> '<URL>' --data-binary '@<FILE>'
+
+# Send a URL-encoded form body
+curl -sS '<URL>' --data-urlencode '<KEY>=<VALUE>'
+
+# Send a GET request with URL-encoded query parameters
+curl -sS -G '<URL>' --data-urlencode '<KEY>=<VALUE>'
+
+# Upload a file as multipart/form-data
+curl -sS '<URL>' -F 'file=@<FILE>'
+
+# Upload a file with PUT
+curl -sS -T <FILE> '<URL>'
+
+
+
+% curl, api, json, auth
+
+@ curl-common
+
+# Send JSON and pretty-print the JSON response
+curl -sS --json '<JSON>' '<URL>' | jq
+
+# Send JSON with a method other than POST
+curl -sS -X <METHOD> --json '<JSON>' '<URL>' | jq
+
+# Send JSON from a file
+curl -sS -X <METHOD> --json '@<FILE>' '<URL>' | jq
+
+# GET JSON and extract a field
+curl -sS -H 'Accept: application/json' '<URL>' | jq -r '<JQ_FILTER>'
+
+# Request with a bearer token
+curl -sS -H "Authorization: Bearer <TOKEN>" '<URL>' | jq
+
+# Request with a bearer token from an environment variable
+curl -sS -H "Authorization: Bearer ${<TOKEN_VAR>}" '<URL>' | jq
+
+# Request with basic auth (prompts for the password)
+curl -sS -u '<USERNAME>' '<URL>'
+
+# Request with an API key header
+curl -sS -H '<API_KEY_HEADER>: <TOKEN>' '<URL>' | jq
+
+# Save cookies from a login, then reuse them
+curl -sS -c cookies.txt -X POST '<URL>' --data-urlencode '<KEY>=<VALUE>' -o /dev/null
+curl -sS -b cookies.txt '<URL>'
+
+# Retry on failures with backoff and an overall timeout
+curl -sS --retry 5 --retry-all-errors --retry-delay 2 --max-time 30 '<URL>'
+
+# Show the status code and body together
+curl -sS -w '\n%{http_code}\n' '<URL>'
+
+# Show rate-limit headers
+curl -sS -D - -o /dev/null '<URL>' | grep -i 'ratelimit'
+
+$ JQ_FILTER: printf ".\n.[]\n.data\n.items[]\nkeys"
+$ TOKEN_VAR: printf "GITHUB_TOKEN\nAPI_TOKEN\nTOKEN"
+$ API_KEY_HEADER: printf "X-API-Key\nApi-Key\nX-Auth-Token"
+
+
+
+% curl, debug, headers, timing, tls
+
+@ curl-common
+
+# Show only the response headers
+curl -sSI '<URL>'
+
+# Show response headers for a GET (some servers treat HEAD differently)
+curl -sS -D - -o /dev/null '<URL>'
+
+# Show only the status code
+curl -sS -o /dev/null -w '%{http_code}\n' '<URL>'
+
+# Show the request and response headers (verbose)
+curl -sSv -o /dev/null '<URL>'
+
+# Show the redirect chain
+curl -sSIL '<URL>' | grep -iE '^(HTTP/|location:)'
+
+# Show the final URL after redirects
+curl -sSL -o /dev/null -w '%{num_redirects} redirects -> %{url_effective}\n' '<URL>'
+
+# Timing breakdown (DNS, connect, TLS, first byte, total)
+curl -sS -o /dev/null -w 'dns:      %{time_namelookup}s\nconnect:  %{time_connect}s\ntls:      %{time_appconnect}s\nttfb:     %{time_starttransfer}s\ntotal:    %{time_total}s\ncode:     %{http_code}\nip:       %{remote_ip}\nhttp:     %{http_version}\nsize:     %{size_download} bytes\n' '<URL>'
+
+# All request metadata as JSON
+curl -sS -o /dev/null -w '%{json}' '<URL>' | jq
+
+# Response headers as JSON
+curl -sS -o /dev/null -w '%{header_json}' '<URL>' | jq
+
+# Show TLS version, cipher and certificate details
+curl -sSv -o /dev/null '<URL>' 2>&1 | grep -E '^\* +(SSL connection|subject|start date|expire date|issuer|subjectAltName|SSL certificate verify)'
+
+# Write a full trace of the request to a file
+curl -sS --trace-ascii curl-trace.txt -o /dev/null '<URL>'
+
+# Hit a specific IP for a hostname (test a server before DNS points to it)
+curl -sS --resolve '<HOST>:443:<IP>' 'https://<HOST>/'
+
+# Send a hostname's traffic to another host:port
+curl -sS --connect-to '<HOST>:443:<TARGET>:443' 'https://<HOST>/'
+
+# Force IPv4 or IPv6
+curl -sS -<IP_VERSION> -o /dev/null -w '%{remote_ip} %{http_code}\n' '<URL>'
+
+# Force an HTTP version
+curl -sS --<HTTP_VERSION> -o /dev/null -w '%{http_version} %{http_code}\n' '<URL>'
+
+# Request with HTTP/3 (macOS needs brew curl; Apple curl lacks HTTP/3)
+"$(command -v brew >/dev/null && echo "$(brew --prefix curl)/bin/curl" || echo curl)" -sS --http3-only -o /dev/null -w '%{http_version} %{http_code}\n' '<URL>'
+
+# Ignore TLS certificate errors (self-signed, testing only)
+curl -sSk '<URL>'
+
+# Use a custom CA certificate
+curl -sS --cacert <FILE> '<URL>'
+
+# Check compressed vs uncompressed size
+curl -sS --compressed -o /dev/null -w 'compressed: %{size_download} bytes\n' '<URL>'; curl -sS -o /dev/null -w 'raw:        %{size_download} bytes\n' '<URL>'
+
+# Send a request with a different User-Agent
+curl -sS -A '<USER_AGENT>' '<URL>'
+
+$ IP_VERSION: printf "4\n6"
+$ HTTP_VERSION: printf "http1.1\nhttp2\nhttp2-prior-knowledge"
+$ USER_AGENT: printf "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15\ncurl/8\nGooglebot/2.1"
+
+
+
+% curl, wget, download
+
+@ curl-common
+
+# Download a file keeping its remote name
+curl -fL -O '<URL>'
+
+# Download using the server's suggested filename (Content-Disposition)
+curl -fL -OJ '<URL>'
+
+# Download to a specific path (creates directories)
+curl -fL '<URL>' --create-dirs -o <OUTPUT_FILE>
+
+# Download with a progress bar
+curl -fL -# -O '<URL>'
+
+# Resume an interrupted download
+curl -fL -C - -O '<URL>'
+
+# Download only if newer than the local file
+curl -fL -z <FILE> -o <FILE> '<URL>'
+
+# Download with a speed limit
+curl -fL --limit-rate <RATE> -O '<URL>'
+
+# Download a byte range
+curl -fL '<URL>' --range <RANGE> -o <OUTPUT_FILE>
+
+# Download several URLs in parallel
+curl -fL --parallel --parallel-max 4 --remote-name-all '<URL>' '<URL2>'
+
+# Download every URL listed in a file, 4 at a time
+xargs -n1 -P4 curl -fsSLO < <FILE>
+
+# Download and verify against an expected SHA hash
+curl -fL '<URL>' -o <OUTPUT_FILE> && echo "<EXPECTED>  <OUTPUT_FILE>" | shasum -a <ALGO> -c
+
+# Download a release file and its checksum file, then verify
+curl -fL -O '<URL>' -O '<CHECKSUM_URL>' && shasum -a <ALGO> -c --ignore-missing "$(basename '<CHECKSUM_URL>')"
+
+# Download and run an install script after reading it first
+curl -fsSL '<URL>' -o install.sh && "${PAGER:-less}" install.sh
+
+# Download with wget, resuming if partial
+wget -c '<URL>'
+
+# Mirror a site for offline viewing (one level deep)
+wget --mirror --convert-links --adjust-extension --page-requisites --no-parent -l 1 '<URL>'
+
+# Download all files of a type linked from a page
+wget -r -l 1 -nd -A '<EXTENSIONS>' '<URL>'
+
+$ RATE: printf "500k\n1M\n5M"
+$ RANGE: printf "0-1023\n0-1048575"
+$ EXTENSIONS: printf "pdf\nzip\njpg,png\nmp3"
+$ OUTPUT_FILE: echo '<URL>' | sed -E 's|[?#].*||; s|.*/||'
+
+
+
+% curl, proxy, socks
+
+@ curl-common
+
+# Request through a SOCKS5 proxy (DNS resolved by the proxy, e.g. ssh -D tunnel)
+curl -sS --socks5-hostname 127.0.0.1:<SOCKS_PORT> '<URL>'
+
+# Request through an HTTP proxy
+curl -sS -x '<PROXY_URL>' '<URL>'
+
+# Bypass proxy environment variables for one request
+curl -sS --noproxy '*' '<URL>'
+
+# Show your public IP as seen through a SOCKS proxy
+curl -sS --socks5-hostname 127.0.0.1:<SOCKS_PORT> https://cloudflare.com/cdn-cgi/trace | grep -E '^(ip|loc)='
+
+$ PROXY_URL: printf "http://127.0.0.1:8080\nhttp://127.0.0.1:3128"

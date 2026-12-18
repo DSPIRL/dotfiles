@@ -1,0 +1,110 @@
+% nmap-common
+
+; Only scan hosts and networks you own or have permission to scan (scanme.nmap.org is allowed for practice).
+; Without sudo nmap uses TCP connect scans; sudo enables SYN, UDP and OS detection.
+
+$ TARGET: printf "%s\n127.0.0.1\nscanme.nmap.org\n" "$({ route -n get default 2>/dev/null | awk '/gateway/{print $2}'; ip route show default 2>/dev/null | awk '{print $3; exit}'; } | head -1)"
+$ PORTS: printf "PORTS\tCOMMENT\n22,80,443\tcommon\n1-1024\twell-known\n1-65535\tall\n53,853\tDNS / DoT\n25,465,587,993\tmail" --- --column 1 --headers 1 --delimiter '\t'
+$ PORT: printf "443\n22\n80\n8443\n993\n465"
+$ SUBNET: i=$(route -n get default 2>/dev/null | awk '/interface/{print $2}'); if [ -n "$i" ]; then python3 -c "import ipaddress,sys;print(ipaddress.ip_interface(sys.argv[1]+'/'+sys.argv[2]).network)" "$(ipconfig getifaddr "$i")" "$(ipconfig getoption "$i" subnet_mask)"; else ip -o -4 route show scope link | awk '$1 ~ /\//{print $1}'; fi
+
+
+
+% nmap, ports, scan
+
+@ nmap-common
+
+# Scan the 100 most common ports, show only open ones
+nmap -Pn --top-ports 100 --open -T4 <TARGET>
+
+# Scan specific ports
+nmap -Pn -p <PORTS> <TARGET>
+
+# Scan all TCP ports
+nmap -Pn -p- --open -T4 <TARGET>
+
+# Show which ports are open on this Mac
+nmap -p- --open -T4 127.0.0.1
+
+# Scan UDP ports (needs sudo, slow)
+sudo nmap -sU --top-ports 20 <TARGET>
+
+# Scan over IPv6
+nmap -6 -Pn -p <PORTS> <TARGET>
+
+# Show why each port has its state (open/closed/filtered)
+nmap -Pn -p <PORTS> --reason <TARGET>
+
+# Find hosts on the local network with a port open
+nmap -p <PORT> --open <SUBNET>
+
+
+
+% nmap, services, versions, os
+
+@ nmap-common
+
+# Identify services and versions on open ports
+nmap -Pn -sV --version-light -p <PORTS> <TARGET>
+
+# Services, versions and default safe scripts
+nmap -Pn -sV -sC -p <PORTS> <TARGET>
+
+# Guess the operating system (needs sudo)
+sudo nmap -O --osscan-guess <TARGET>
+
+# Aggressive scan: OS, versions, scripts, traceroute (needs sudo)
+sudo nmap -A -T4 <TARGET>
+
+
+
+% nmap, tls, ssh, http, scripts
+
+@ nmap-common
+
+# List a server's TLS versions and ciphers with grades
+nmap -Pn -p <PORT> --script ssl-enum-ciphers <TARGET>
+
+# Show a server's TLS certificate
+nmap -Pn -p <PORT> --script ssl-cert <TARGET>
+
+# List a server's SSH algorithms (check for post-quantum mlkem768x25519 / sntrup761)
+nmap -Pn -p 22 --script ssh2-enum-algos <TARGET>
+
+# Check whether an SSH server offers post-quantum key exchange
+nmap -Pn -p 22 --script ssh2-enum-algos <TARGET> | grep -E 'mlkem|sntrup' || echo 'no post-quantum kex'
+
+# Show SSH host key fingerprints
+nmap -Pn -p 22 --script ssh-hostkey <TARGET>
+
+# Show an HTTP page title and response headers
+nmap -Pn -p 80,443 --script http-title,http-headers <TARGET>
+
+# Show allowed HTTP methods
+nmap -Pn -p 80,443 --script http-methods <TARGET>
+
+# Show what a script does
+nmap --script-help <SCRIPT>
+
+# List available scripts matching a word
+ls "$(dirname "$(dirname "$(command -v nmap)")")/share/nmap/scripts" | grep -i '<WORD>'
+
+$ SCRIPT: ls "$(dirname "$(dirname "$(command -v nmap)")")/share/nmap/scripts" | sed 's/\.nse$//'
+$ WORD: printf "ssl\nssh\nhttp\ndns\nsmb\nvuln"
+
+
+
+% nmap, output
+
+@ nmap-common
+
+# Save results in all formats (normal, XML, grepable)
+nmap -Pn -p <PORTS> -oA scan-<TARGET> <TARGET>
+
+# Show progress every 10 seconds on a long scan
+nmap -Pn -p- --stats-every 10s <TARGET>
+
+# List open ports from a grepable results file
+grep -oE '[0-9]+/open/[a-z]+//[^/]*' <GNMAP_FILE>
+
+$ GNMAP_FILE: ls -t *.gnmap 2>/dev/null

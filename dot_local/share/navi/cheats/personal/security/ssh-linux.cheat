@@ -1,0 +1,18 @@
+% ssh, agent, linux, systemd
+
+$ PRIVATE_KEY: find ~/.ssh -maxdepth 1 -type f -name '*.pub' | sed 's/\.pub$//'
+
+# Run ssh-agent as a systemd user service (starts at login)
+systemctl --user enable --now ssh-agent
+
+# Point this shell at the systemd ssh-agent
+export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket"
+
+# Add a key to the agent
+ssh-add <PRIVATE_KEY>
+
+# Add keys to the agent automatically on first use (append to ~/.ssh/config)
+printf '\nHost *\n    AddKeysToAgent yes\n' >> ~/.ssh/config
+
+# Show which agent socket this shell uses
+echo "$SSH_AUTH_SOCK"; ssh-add -l

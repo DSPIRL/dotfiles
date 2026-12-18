@@ -25,9 +25,6 @@ ssh-add <PRIVATE_KEY>
 # Add a key to the agent for a limited time
 ssh-add -t <LIFETIME> <PRIVATE_KEY>
 
-# Add a key to the macOS Keychain-backed agent
-/usr/bin/ssh-add --apple-use-keychain <PRIVATE_KEY>
-
 # List keys loaded in the agent
 ssh-add -l
 
@@ -99,8 +96,8 @@ ssh <HOST> "cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak && grep -vF '$(
 # Disable password login on the server (run on the server, after key login works)
 printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/10-no-passwords.conf && sudo sshd -t && (sudo systemctl reload ssh || sudo systemctl reload sshd)
 
-# Copy the public key to the clipboard (macOS)
-pbcopy < <PUBLIC_KEY>
+# Copy the public key to the clipboard
+{ pbcopy 2>/dev/null || wl-copy 2>/dev/null || xclip -selection clipboard; } < <PUBLIC_KEY>
 
 # Fix permissions on ~/.ssh
 chmod 700 ~/.ssh && chmod 600 ~/.ssh/* && chmod 644 ~/.ssh/*.pub

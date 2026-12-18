@@ -1,0 +1,106 @@
+% bluetooth-macos-common
+
+; blueutil: brew install blueutil. BLE scanning uses Python bleak via uv.
+; The terminal app needs Bluetooth permission (System Settings > Privacy & Security > Bluetooth).
+
+$ DEVICE: blueutil --paired --format json 2>/dev/null | jq -r '.[] | "\(.address)\t\(.name // "-")\t\(if .connected then "connected" else "" end)"' --- --column 1 --delimiter '\t' --header "ADDRESS  NAME  STATE"
+$ SECONDS: printf "10\n5\n20\n30"
+
+
+
+% bluetooth, macos, status
+
+@ bluetooth-macos-common
+
+# Show Bluetooth controller and device details
+system_profiler SPBluetoothDataType
+
+# List known devices with type, connection state and battery
+system_profiler -json SPBluetoothDataType | jq -r '.SPBluetoothDataType[0] | [(.device_connected // [] | map(to_entries[] | .value.state = "connected")), (.device_not_connected // [] | map(to_entries[] | .value.state = ""))] | add[] | "\(.value.device_address // "?")\t\(.value.device_minorType // "-")\t\(.value.device_batteryLevelMain // .value.device_batteryLevelLeft // "-")\t\(.value.state)\t\(.key)"' | column -t -s $'\t'
+
+# Show the Bluetooth controller (chipset, firmware, state, address)
+system_profiler -json SPBluetoothDataType | jq '.SPBluetoothDataType[0].controller_properties'
+
+# Show whether Bluetooth is on
+blueutil --power
+
+# Turn Bluetooth off and on again
+blueutil --power 0 && sleep 2 && blueutil --power 1
+
+# List paired devices
+blueutil --paired
+
+# List connected devices
+blueutil --connected
+
+
+
+
+% bluetooth, macos, scan, discovery
+
+@ bluetooth-macos-common
+
+# Scan for classic Bluetooth devices (discoverable ones only)
+blueutil --inquiry <SECONDS>
+
+# Scan for Bluetooth Low Energy devices, strongest signal first
+uv run -q --no-project --with bleak python -c "
+import asyncio
+from bleak import BleakScanner
+async def main():
+    found = await BleakScanner.discover(timeout=<SECONDS>, return_adv=True)
+    for addr, (dev, adv) in sorted(found.items(), key=lambda x: -x[1][1].rssi):
+        print(f'{adv.rssi:>4} dBm  {addr}  {dev.name or adv.local_name or \"-\"}')
+asyncio.run(main())"
+
+# Scan for BLE devices with manufacturer and service data
+uv run -q --no-project --with bleak python -c "
+import asyncio
+from bleak import BleakScanner
+async def main():
+    found = await BleakScanner.discover(timeout=<SECONDS>, return_adv=True)
+    for addr, (dev, adv) in sorted(found.items(), key=lambda x: -x[1][1].rssi):
+        mfr = ','.join(f'0x{k:04X}' for k in adv.manufacturer_data)
+        print(f'{adv.rssi:>4} dBm  {addr}  {dev.name or adv.local_name or \"-\"}  mfr={mfr or \"-\"}  services={len(adv.service_uuids)}')
+asyncio.run(main())"
+
+
+
+% bluetooth, macos, pair, connect
+
+@ bluetooth-macos-common
+
+# Connect to a paired device
+blueutil --connect <DEVICE>
+
+# Disconnect a device
+blueutil --disconnect <DEVICE>
+
+# Show details of a device
+blueutil --info <DEVICE>
+
+# Pair with a device (put it in pairing mode first)
+blueutil --pair <ADDRESS>
+
+# Unpair a device
+blueutil --unpair <DEVICE>
+
+# Wait until a device connects
+blueutil --wait-connect <DEVICE>
+
+$ ADDRESS: blueutil --inquiry 10 --format json 2>/dev/null | jq -r '.[] | "\(.address)\t\(.name // "-")"' --- --column 1 --delimiter '\t' --header "Scanning 10s... ADDRESS  NAME"
+
+
+
+% bluetooth, macos, troubleshoot
+
+@ bluetooth-macos-common
+
+# Restart the Bluetooth daemon (fixes stuck connections)
+sudo pkill bluetoothd
+
+# Stream Bluetooth logs
+log stream --predicate 'subsystem BEGINSWITH "com.apple.bluetooth"' --info
+
+# Show Bluetooth logs from the last 10 minutes
+log show --last 10m --predicate 'subsystem BEGINSWITH "com.apple.bluetooth"' --info

@@ -1,0 +1,320 @@
+% media-common
+
+$ VIDEO: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(mp4|mkv|mov|webm|avi|m4v|ts|flv|wmv|mpg|mpeg)$' | sort
+$ VIDEOS: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(mp4|mkv|mov|webm|avi|m4v|ts|flv|wmv|mpg|mpeg)$' | sort --- --multi
+$ MEDIA: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(mp4|mkv|mov|webm|avi|m4v|ts|flv|wmv|mpg|mpeg|mp3|m4a|aac|flac|wav|ogg|opus)$' | sort
+$ SUBTITLE: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(srt|ass|ssa|vtt)$' | sort
+$ IMAGE: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(jpe?g|heic|png|tiff?|dng|cr2|cr3|nef|arw|raf|webp|mp4|mov)$' | sort
+$ SOURCE_IMAGE: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(jpe?g|heic|png|tiff?|dng|cr2|cr3|nef|arw|raf|webp|mp4|mov)$' | sort
+$ DIR: find . -maxdepth 2 -type d ! -path '*/.git*' | sort
+$ CRF: printf "CRF\tNOTE\n23\tx264 default\n20\tvisually near-lossless\n28\tx265 default / small\n18\thigh quality\n32\ttiny" --- --column 1 --headers 1 --delimiter '\t'
+$ PRESET: printf "medium\nslow\nfast\nveryfast\nslower\nveryslow"
+$ HEIGHT: printf "1080\n720\n480\n360\n2160"
+$ WIDTH: printf "480\n640\n320\n800"
+$ FPS: printf "30\n24\n25\n60\n15\n10"
+$ TIME: printf "00:00:00\n00:00:10\n00:01:00"
+$ END_TIME: printf "00:00:30\n00:01:00\n00:05:00"
+$ BITRATE: printf "192k\n128k\n256k\n320k\n96k"
+$ ROTATION: printf "VALUE\tROTATION\n1\t90° clockwise\n2\t90° counter-clockwise\n1,transpose=1\t180°" --- --column 1 --headers 1 --delimiter '\t'
+$ SPEED: printf "2\n1.5\n4\n0.5\n0.75"
+$ GRID_COLS: printf "4\n3\n5"
+$ GRID_ROWS: printf "4\n3\n5"
+$ SIGN: printf "+\n-"
+$ SHIFT: printf "0:0:0 1:00:00\n0:0:1 0:00:00\n1:0:0 0:00:00\n0:0:0 0:30:00" --- --header 'Y:M:D h:m:s'
+$ FORMAT_ID: yt-dlp -F '<URL>' 2>/dev/null | awk '/^-+/{p=1;next} p' --- --column 1 --delimiter ' '
+$ AUDIO_FORMAT: printf "mp3\nopus\nm4a\nflac\nbest"
+$ BROWSER: printf "firefox\nchrome\nsafari\nbrave\nchromium\nedge\nvivaldi\nopera"
+$ SUB_LANGS: printf "en.*\nen\nall\nfr\nde\nes"
+$ RATE: printf "2M\n1M\n500K\n5M"
+
+
+
+% media, ffprobe, inspect, info
+
+@ media-common
+
+# Show container and stream summary
+ffprobe -hide_banner <MEDIA>
+
+# Show streams and format as JSON
+ffprobe -v error -show_format -show_streams -of json <MEDIA> | jq
+
+# Show duration in seconds
+ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 <MEDIA>
+
+# Show codec, resolution and fps of the video stream
+ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt -of default=nw=1 <MEDIA>
+
+# List streams one per line (index, type, codec, language)
+ffprobe -v error -show_entries stream=index,codec_type,codec_name:stream_tags=language -of csv=p=0 <MEDIA>
+
+# Count video frames exactly (decodes the whole file)
+ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=nw=1:nk=1 <MEDIA>
+
+
+
+% media, ffmpeg, trim, cut, convert, container
+
+@ media-common
+
+# Trim a clip without re-encoding (fast, cuts on keyframes)
+ffmpeg -hide_banner -ss <TIME> -to <END_TIME> -i <VIDEO> -c copy -avoid_negative_ts make_zero <OUTPUT_FILE>
+
+# Trim a clip accurately (re-encodes)
+ffmpeg -hide_banner -i <VIDEO> -ss <TIME> -to <END_TIME> -c:v libx264 -crf <CRF> -preset <PRESET> -c:a aac <OUTPUT_FILE>
+
+# Keep the first N seconds without re-encoding
+ffmpeg -hide_banner -i <VIDEO> -t <DURATION> -c copy <OUTPUT_FILE>
+
+# Change container without re-encoding (e.g. mkv to mp4)
+ffmpeg -hide_banner -i <VIDEO> -map 0 -c copy -c:s mov_text <OUTPUT_FILE>
+
+# Change container without re-encoding, dropping subtitles
+ffmpeg -hide_banner -i <VIDEO> -map 0:v -map 0:a? -c copy <OUTPUT_FILE>
+
+# Move the moov atom to the front for web streaming (mp4 faststart)
+ffmpeg -hide_banner -i <VIDEO> -c copy -movflags +faststart <OUTPUT_FILE>
+
+# Concatenate selected clips without re-encoding (same codecs required)
+for f in <VIDEOS>; do printf "file '%s'\n" "$PWD/$f"; done > concat.txt && ffmpeg -hide_banner -f concat -safe 0 -i concat.txt -c copy <OUTPUT_FILE>
+
+# Concatenate clips listed in a file (lines: file 'path')
+ffmpeg -hide_banner -f concat -safe 0 -i <LIST_FILE> -c copy <OUTPUT_FILE>
+
+$ LIST_FILE: find . -maxdepth 1 -type f -name '*.txt' | sed 's|^\./||' | sort
+$ DURATION: printf "10\n30\n60"
+
+
+
+% media, ffmpeg, encode, compress, resize, shrink
+
+@ media-common
+
+# Shrink a video with H.264 (CRF: lower = better, 18-28)
+ffmpeg -hide_banner -i <VIDEO> -c:v libx264 -crf <CRF> -preset <PRESET> -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# Shrink a video with H.265/HEVC (Apple-compatible tag)
+ffmpeg -hide_banner -i <VIDEO> -c:v libx265 -crf <CRF> -preset <PRESET> -pix_fmt yuv420p -tag:v hvc1 -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# Resize to a height, keeping aspect ratio
+ffmpeg -hide_banner -i <VIDEO> -vf 'scale=-2:<HEIGHT>' -c:v libx264 -crf <CRF> -preset <PRESET> -c:a copy <OUTPUT_FILE>
+
+# Resize to fit within a box without upscaling
+ffmpeg -hide_banner -i <VIDEO> -vf 'scale=w=<BOX_WIDTH>:h=<HEIGHT>:force_original_aspect_ratio=decrease:force_divisible_by=2' -c:v libx264 -crf <CRF> -preset <PRESET> -c:a copy <OUTPUT_FILE>
+
+# Change frame rate
+ffmpeg -hide_banner -i <VIDEO> -vf 'fps=<FPS>' -c:v libx264 -crf <CRF> -preset <PRESET> -c:a copy <OUTPUT_FILE>
+
+# Rotate a video
+ffmpeg -hide_banner -i <VIDEO> -vf 'transpose=<ROTATION>' -c:v libx264 -crf <CRF> -preset <PRESET> -c:a copy <OUTPUT_FILE>
+
+# Rotate without re-encoding (sets display rotation metadata)
+ffmpeg -hide_banner -display_rotation <DEGREES> -i <VIDEO> -c copy <OUTPUT_FILE>
+
+# Speed up or slow down video and audio
+ffmpeg -hide_banner -i <VIDEO> -filter_complex '[0:v]setpts=PTS/<SPEED>[v];[0:a]atempo=<SPEED>[a]' -map '[v]' -map '[a]' -c:v libx264 -crf <CRF> -preset <PRESET> <OUTPUT_FILE>
+
+# Speed up a video, dropping the audio (timelapse)
+ffmpeg -hide_banner -i <VIDEO> -vf 'setpts=PTS/<SPEED>' -an -c:v libx264 -crf <CRF> -preset <PRESET> <OUTPUT_FILE>
+
+$ BOX_WIDTH: printf "1920\n1280\n854"
+$ DEGREES: printf "90\n-90\n180\n0" --- --header 'Degrees counter-clockwise'
+
+
+
+% media, ffmpeg, audio, mp3, opus, loudness
+
+@ media-common
+
+# Extract the audio track without re-encoding (check codec for the extension)
+ffmpeg -hide_banner -i <VIDEO> -vn -c:a copy <OUTPUT_FILE>
+
+# Extract audio as MP3
+ffmpeg -hide_banner -i <MEDIA> -vn -c:a libmp3lame -b:a <BITRATE> <OUTPUT_FILE>.mp3
+
+# Extract audio as MP3 (VBR, quality 0-9, lower = better)
+ffmpeg -hide_banner -i <MEDIA> -vn -c:a libmp3lame -q:a 2 <OUTPUT_FILE>.mp3
+
+# Extract audio as Opus
+ffmpeg -hide_banner -i <MEDIA> -vn -c:a libopus -b:a <BITRATE> <OUTPUT_FILE>.opus
+
+# Remove the audio track
+ffmpeg -hide_banner -i <VIDEO> -an -c:v copy <OUTPUT_FILE>
+
+# Replace the audio track with another file
+ffmpeg -hide_banner -i <VIDEO> -i <AUDIO> -map 0:v -map 1:a -c:v copy -c:a aac -shortest <OUTPUT_FILE>
+
+# Measure loudness (EBU R128, prints summary)
+ffmpeg -hide_banner -nostats -i <MEDIA> -af 'loudnorm=print_format=summary' -f null -
+
+# Normalize loudness (single pass, -16 LUFS for streaming)
+ffmpeg -hide_banner -i <MEDIA> -af 'loudnorm=I=-16:TP=-1.5:LRA=11' -c:v copy -c:a aac -b:a <BITRATE> <OUTPUT_FILE>
+
+$ AUDIO: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(mp3|m4a|aac|flac|wav|ogg|opus)$' | sort
+
+
+
+% media, ffmpeg, gif, image, thumbnail, screenshot
+
+@ media-common
+
+# Make a GIF with an optimized palette
+ffmpeg -hide_banner -i <VIDEO> -vf 'fps=<FPS>,scale=<WIDTH>:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse' -loop 0 <OUTPUT_FILE>.gif
+
+# Make a GIF from part of a video
+ffmpeg -hide_banner -ss <TIME> -to <END_TIME> -i <VIDEO> -vf 'fps=<FPS>,scale=<WIDTH>:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse' -loop 0 <OUTPUT_FILE>.gif
+
+# Screenshot a frame at a time
+ffmpeg -hide_banner -ss <TIME> -i <VIDEO> -frames:v 1 -q:v 2 <OUTPUT_FILE>.jpg
+
+# Export one frame every N seconds as images
+ffmpeg -hide_banner -i <VIDEO> -vf 'fps=1/<INTERVAL>' -q:v 2 <OUTPUT_PREFIX>_%04d.jpg
+
+# Thumbnail contact sheet (grid of frames spread over the video)
+ffmpeg -hide_banner -i <VIDEO> -vf "fps=<GRID_COLS>*<GRID_ROWS>/$(ffprobe -v error -show_entries format=duration -of csv=p=0 <VIDEO>),scale=320:-1,tile=<GRID_COLS>x<GRID_ROWS>" -frames:v 1 -q:v 2 <OUTPUT_FILE>.jpg
+
+# Make a video from numbered images
+ffmpeg -hide_banner -framerate <FPS> -i '<PATTERN>' -c:v libx264 -crf <CRF> -pix_fmt yuv420p <OUTPUT_FILE>
+
+$ INTERVAL: printf "10\n1\n5\n30\n60"
+$ OUTPUT_PREFIX: printf "frame"
+$ PATTERN: printf "img_%%04d.jpg\nframe_%%04d.png"
+
+
+
+% media, ffmpeg, subtitles
+
+@ media-common
+
+# Add a soft subtitle track to an mp4 (no re-encode)
+ffmpeg -hide_banner -i <VIDEO> -i <SUBTITLE> -map 0 -map 1 -c copy -c:s mov_text -metadata:s:s:0 language=<SUB_LANG> <OUTPUT_FILE>.mp4
+
+# Add a soft subtitle track to an mkv (no re-encode)
+ffmpeg -hide_banner -i <VIDEO> -i <SUBTITLE> -map 0 -map 1 -c copy -metadata:s:s:0 language=<SUB_LANG> <OUTPUT_FILE>.mkv
+
+# Burn subtitles into the picture (needs ffmpeg built with libass)
+ffmpeg -hide_banner -i <VIDEO> -vf "subtitles='<SUBTITLE>'" -c:v libx264 -crf <CRF> -preset <PRESET> -c:a copy <OUTPUT_FILE>
+
+# Extract the first subtitle track to SRT
+ffmpeg -hide_banner -i <VIDEO> -map 0:s:0 <OUTPUT_FILE>.srt
+
+$ SUB_LANG: printf "eng\nfra\ndeu\nspa\njpn"
+
+
+
+% media, exiftool, metadata, exif, photo
+
+@ media-common
+
+# Show all metadata grouped by family
+exiftool -a -G1 -s <IMAGE>
+
+# Show the main date tags
+exiftool -a -G1 -s -time:all <IMAGE>
+
+# Show GPS position in decimal degrees
+exiftool -n -gpslatitude -gpslongitude -gpsaltitude <IMAGE>
+
+# Show GPS position for every photo in a directory
+exiftool -r -n -T -filename -gpslatitude -gpslongitude <DIR>
+
+# Strip all metadata (keeps a _original backup)
+exiftool -all= <IMAGE>
+
+# Strip all metadata but keep orientation and color profile
+exiftool -all= -tagsfromfile @ -orientation -icc_profile <IMAGE>
+
+# Strip GPS tags only
+exiftool -gps:all= -xmp:geotag= <IMAGE>
+
+# Strip GPS tags from every photo in a directory, no backups
+exiftool -r -overwrite_original -gps:all= -xmp:geotag= <DIR>
+
+# Rename photos by DateTimeOriginal (YYYY-MM-DD_HHMMSS.ext, -N on clashes)
+exiftool -d '%Y-%m-%d_%H%M%S%%-c.%%le' '-filename<DateTimeOriginal' <DIR>
+
+# Preview renaming photos by DateTimeOriginal
+exiftool -d '%Y-%m-%d_%H%M%S%%-c.%%le' '-testname<DateTimeOriginal' <DIR>
+
+# Shift all dates in a photo (e.g. camera clock wrong)
+exiftool '-alldates<SIGN>=<SHIFT>' <IMAGE>
+
+# Shift all dates in every photo in a directory
+exiftool -r '-alldates<SIGN>=<SHIFT>' <DIR>
+
+# Set DateTimeOriginal and related dates
+exiftool '-alldates=<DATETIME>' <IMAGE>
+
+# Copy all tags from another file
+exiftool -tagsfromfile <SOURCE_IMAGE> -all:all <IMAGE>
+
+# Copy dates and GPS from another file
+exiftool -tagsfromfile <SOURCE_IMAGE> '-alldates' '-gps:all' <IMAGE>
+
+# Find photos without DateTimeOriginal
+exiftool -r -if 'not $DateTimeOriginal' -p '$Directory/$FileName' <DIR> 2>/dev/null
+
+# Set the file modification time from DateTimeOriginal
+exiftool '-FileModifyDate<DateTimeOriginal' <DIR>
+
+# Remove exiftool's _original backup files in a directory
+exiftool -r -delete_original! <DIR>
+
+$ DATETIME: date '+%Y:%m:%d %H:%M:%S'
+
+
+
+% media, yt-dlp, youtube, download
+
+@ media-common
+
+# List available formats
+yt-dlp -F '<URL>'
+
+# Simulate: print title, duration and chosen format without downloading
+yt-dlp --simulate --print '%(title)s | %(duration_string)s | %(format_id)s %(resolution)s' '<URL>'
+
+# Download best video and audio, merged into mp4
+yt-dlp -f 'bv*+ba/b' --merge-output-format mp4 '<URL>'
+
+# Download best video and audio, preferring mp4/m4a streams (no re-mux of codecs)
+yt-dlp -f 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b' '<URL>'
+
+# Download at most a given height
+yt-dlp -f 'bv*[height<=<HEIGHT>]+ba/b[height<=<HEIGHT>]' --merge-output-format mp4 '<URL>'
+
+# Download a specific format id
+yt-dlp '<URL>' -f '<FORMAT_ID>'
+
+# Download audio only
+yt-dlp -x --audio-format <AUDIO_FORMAT> --audio-quality 0 '<URL>'
+
+# Download a playlist with numbered filenames
+yt-dlp -o '%(playlist_index)03d - %(title)s.%(ext)s' '<URL>'
+
+# Download a playlist into a folder named after it
+yt-dlp -o '%(playlist_title)s/%(playlist_index)03d - %(title)s.%(ext)s' '<URL>'
+
+# List available subtitles
+yt-dlp --list-subs '<URL>'
+
+# Download subtitles only (manual and auto-generated)
+yt-dlp --skip-download --write-subs --write-auto-subs --sub-langs '<SUB_LANGS>' --convert-subs srt '<URL>'
+
+# Download video with embedded subtitles, thumbnail, metadata and chapters
+yt-dlp --embed-subs --sub-langs '<SUB_LANGS>' --embed-thumbnail --embed-metadata --embed-chapters --merge-output-format mp4 '<URL>'
+
+# Download with a rate limit
+yt-dlp -r <RATE> '<URL>'
+
+# Download using cookies from a browser (for age-gated or members-only videos)
+yt-dlp --cookies-from-browser <BROWSER> '<URL>'
+
+# Download only new videos from a channel, tracking an archive file
+yt-dlp --download-archive archive.txt -o '%(upload_date)s - %(title)s.%(ext)s' '<URL>'
+
+# Print the direct media URL of the best format
+yt-dlp -g -f 'b' '<URL>'
+
+# Update yt-dlp (standalone binary only; use the package manager otherwise)
+yt-dlp -U

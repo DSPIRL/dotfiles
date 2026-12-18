@@ -1,0 +1,92 @@
+% dns-linux-common
+
+$ INTERFACE: ip -br link | awk '$1!="lo"{print $1}'
+$ CONNECTION: nmcli -t -f NAME connection show --active
+$ MDNS_TYPE: printf "_ssh._tcp\n_http._tcp\n_https._tcp\n_smb._tcp\n_ipp._tcp\n_airplay._tcp\n_hap._tcp\n_home-assistant._tcp\n_googlecast._tcp\n_workstation._tcp"
+$ DNS_SERVERS: printf "DNS_SERVERS\tCOMMENT\n1.1.1.1 1.0.0.1 2606:4700:4700::1111 2606:4700:4700::1001\tCloudflare\n9.9.9.9 149.112.112.112 2620:fe::fe 2620:fe::9\tQuad9\n8.8.8.8 8.8.4.4 2001:4860:4860::8888 2001:4860:4860::8844\tGoogle" --- --column 1 --headers 1 --delimiter '\t'
+
+
+
+% dns, linux, resolver, systemd-resolved
+
+@ dns-linux-common
+
+; dig bypasses the system resolver; use resolvectl or getent to see what apps actually get (hosts file, VPN/Tailscale split DNS).
+
+# Resolve a name the way Linux apps do (systemd-resolved)
+resolvectl query <DOMAIN>
+
+# Resolve a name through NSS (hosts file, resolved, mDNS)
+getent ahosts <DOMAIN>
+
+# Show per-link DNS configuration (systemd-resolved)
+resolvectl status
+
+# List DNS servers currently in use
+resolvectl dns
+
+# Show /etc/resolv.conf and whether it is managed by systemd-resolved
+ls -l /etc/resolv.conf && cat /etc/resolv.conf
+
+# Flush the DNS cache (systemd-resolved)
+sudo resolvectl flush-caches
+
+# Show DNS cache and DNSSEC statistics
+resolvectl statistics
+
+# Show the DNSSEC / DNS-over-TLS settings in use
+resolvectl dnssec; resolvectl dnsovertls
+
+# Edit the hosts file
+sudoedit /etc/hosts
+
+
+
+% dns, linux, set, servers, split
+
+@ dns-linux-common
+
+# Set DNS servers on an interface until reboot (systemd-resolved)
+sudo resolvectl dns <INTERFACE> <DNS_SERVERS>
+
+# Reset an interface's DNS settings (systemd-resolved)
+sudo resolvectl revert <INTERFACE>
+
+# Send one domain's queries to an interface's DNS servers (split DNS)
+sudo resolvectl domain <INTERFACE> '~<DOMAIN>'
+
+# Set DNS servers permanently on a NetworkManager connection
+nmcli connection modify '<CONNECTION>' ipv4.dns '<DNS_SERVERS_V4>' ipv4.ignore-auto-dns yes && nmcli connection up '<CONNECTION>'
+
+# Go back to DHCP-provided DNS on a NetworkManager connection
+nmcli connection modify '<CONNECTION>' ipv4.dns '' ipv4.ignore-auto-dns no && nmcli connection up '<CONNECTION>'
+
+# Show the DNS servers NetworkManager got for each device
+nmcli device show | grep -E '^(GENERAL.DEVICE|IP4.DNS|IP6.DNS)'
+
+$ DNS_SERVERS_V4: printf "1.1.1.1 1.0.0.1\n9.9.9.9 149.112.112.112\n8.8.8.8 8.8.4.4"
+
+
+
+% dns, linux, mdns, avahi
+
+@ dns-linux-common
+
+; mDNS on Linux: avahi (avahi-utils package) or systemd-resolved with MulticastDNS=yes.
+
+# Browse all mDNS services on the network
+avahi-browse -a -t -r
+
+# Browse mDNS instances of a service type
+avahi-browse -t -r <MDNS_TYPE>
+
+# Resolve a .local hostname via mDNS
+avahi-resolve -n <MDNS_HOST>
+
+# Find the .local name for an IP
+avahi-resolve -a <IP>
+
+# Resolve a .local hostname via systemd-resolved
+resolvectl query <MDNS_HOST>
+
+$ MDNS_HOST: echo "$(hostname).local"

@@ -1,0 +1,35 @@
+% tailscale, linux, tailscaled
+
+; Without an operator, up/down/set need sudo.
+# Let the current user run tailscale without sudo
+sudo tailscale set --operator="$USER"
+
+# Connect to the tailnet as root
+sudo tailscale up
+
+# Connect to a self-hosted control server (Headscale) as root
+sudo tailscale up --login-server '<URL>'
+
+# Disconnect from the tailnet as root
+sudo tailscale down
+
+# Start tailscaled now and at boot
+sudo systemctl enable --now tailscaled
+
+# Restart tailscaled
+sudo systemctl restart tailscaled
+
+# Show tailscaled service status
+systemctl status tailscaled
+
+# Follow tailscaled logs
+journalctl -u tailscaled -f
+
+# Check for a Tailscale update without installing it
+tailscale update --dry-run
+
+# Update Tailscale
+sudo tailscale update
+
+# Update Tailscale on Arch-based systems
+sudo pacman -Syu tailscale

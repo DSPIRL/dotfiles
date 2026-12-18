@@ -1,0 +1,218 @@
+% dns-common
+
+; Written for BIND 9.20+ dig/delv (macOS: brew install bind; Linux: bind / bind-utils / bind9-dnsutils). Apple's /usr/bin/dig 9.10 lacks +https, +tls and HTTPS/SVCB.
+
+$ RECORD_TYPE: printf "A\nAAAA\nCNAME\nMX\nNS\nTXT\nSOA\nCAA\nHTTPS\nSVCB\nSRV\nPTR\nDS\nDNSKEY\nTLSA"
+$ RESOLVER: printf "RESOLVER\tCOMMENT\n1.1.1.1\tCloudflare\n8.8.8.8\tGoogle\n9.9.9.9\tQuad9\n208.67.222.222\tOpenDNS\n%s\tsystem resolver\n" "$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)" --- --column 1 --headers 1 --delimiter '\t'
+$ DOH_SERVER: printf "cloudflare-dns.com\ndns.google\ndns.quad9.net"
+$ DOT_SERVER: printf "1.1.1.1\n8.8.8.8\ndns.quad9.net"
+$ DKIM_SELECTOR: printf "google\nselector1\nselector2\ndefault\nk1\ns1\ns2\ndkim\nmail"
+
+
+
+% dns, dig, lookup
+
+@ dns-common
+
+# Look up a record (short answer)
+dig +short <DOMAIN> <RECORD_TYPE>
+
+# Look up a record with TTL and full answer lines
+dig +noall +answer +ttlunits <DOMAIN> <RECORD_TYPE>
+
+# Look up the common record types for a domain
+for t in A AAAA CNAME MX NS TXT SOA CAA HTTPS; do printf '== %s\n' "$t"; dig +short <DOMAIN> "$t"; done
+
+# Look up a record using a specific resolver
+dig +short @<RESOLVER> <DOMAIN> <RECORD_TYPE>
+
+# Reverse lookup (IP to hostname, IPv4 or IPv6)
+dig +short -x <IP>
+
+# Look up a SRV record
+dig +short _<SERVICE>._<PROTO>.<DOMAIN> SRV
+
+# Follow a CNAME chain to the final address
+dig +noall +answer <DOMAIN> A
+
+# Query over TCP instead of UDP
+dig +tcp +short <DOMAIN> <RECORD_TYPE>
+
+# Full dig output for debugging
+dig <DOMAIN> <RECORD_TYPE>
+
+# Check if a name exists (NOERROR / NXDOMAIN / SERVFAIL)
+dig <DOMAIN> | grep -oE 'status: [A-Z]+'
+
+# Output as YAML (for scripts)
+dig +yaml <DOMAIN> <RECORD_TYPE>
+
+$ SERVICE: printf "sip\nxmpp-server\nxmpp-client\nimaps\nsubmission\nldap\nkerberos\nminecraft\nautodiscover"
+$ PROTO: printf "tcp\nudp"
+
+
+
+% dns, authoritative, delegation, propagation
+
+@ dns-common
+
+# Trace delegation from the root servers down
+dig +trace +nodnssec <DOMAIN> <RECORD_TYPE>
+
+# List a domain's authoritative nameservers
+dig +short NS <DOMAIN>
+
+# Ask the authoritative nameserver directly (bypass caches)
+dig +norecurse +noall +answer @"$(dig +short NS <DOMAIN> | head -1)" <DOMAIN> <RECORD_TYPE>
+
+# Check every authoritative nameserver returns the same answer
+for ns in $(dig +short NS <DOMAIN>); do printf '%-30s %s\n' "$ns" "$(dig +short +norecurse @"$ns" <DOMAIN> <RECORD_TYPE> | sort | tr '\n' ' ')"; done
+
+# Check propagation across public resolvers
+for r in 1.1.1.1 8.8.8.8 9.9.9.9 208.67.222.222; do printf '%-16s %s\n' "$r" "$(dig +short @"$r" <DOMAIN> <RECORD_TYPE> | sort | tr '\n' ' ')"; done
+
+# Show SOA serial (changes when the zone is updated)
+dig +short SOA <DOMAIN> | awk '{print $3}'
+
+# Compare SOA serial on every authoritative nameserver
+for ns in $(dig +short NS <DOMAIN>); do printf '%-30s %s\n' "$ns" "$(dig +short +norecurse @"$ns" <DOMAIN> SOA | awk '{print $3}')"; done
+
+# Test whether a nameserver allows zone transfers (your own domains only)
+dig AXFR <DOMAIN> @"$(dig +short NS <DOMAIN> | head -1)"
+
+# Domain registration info (registrar, expiry, nameservers)
+whois <DOMAIN> | grep -iE '^ *(registrar:|registry expiry date|registrar registration expiration date|creation date|name server|domain status)'
+
+# IP ownership info (network, org, country)
+whois <IP> | grep -iE '^(orgname|org-name|netname|netrange|inetnum|cidr|country|descr)'
+
+
+
+% dns, email, mx, spf, dkim, dmarc
+
+@ dns-common
+
+# Mail servers for a domain
+dig +short MX <DOMAIN> | sort -n
+
+# SPF record
+dig +short TXT <DOMAIN> | grep -i 'v=spf1'
+
+# DMARC policy
+dig +short TXT _dmarc.<DOMAIN>
+
+# DKIM public key for a selector
+dig +short TXT <DKIM_SELECTOR>._domainkey.<DOMAIN>
+
+# Try common DKIM selectors
+for s in google selector1 selector2 default k1 s1 s2 dkim mail; do r=$(dig +short TXT "$s._domainkey.<DOMAIN>"); [ -n "$r" ] && printf '%s: %s\n' "$s" "$r"; done
+
+# MTA-STS and TLS reporting records
+dig +short TXT _mta-sts.<DOMAIN>; dig +short TXT _smtp._tls.<DOMAIN>; curl -fsS "https://mta-sts.<DOMAIN>/.well-known/mta-sts.txt"
+
+# BIMI record (brand logo in inboxes)
+dig +short TXT default._bimi.<DOMAIN>
+
+# Full email DNS check (MX, SPF, DMARC, MTA-STS, TLS-RPT)
+printf '== MX\n'; dig +short MX <DOMAIN> | sort -n
+printf '== SPF\n'; dig +short TXT <DOMAIN> | grep -i 'v=spf1'
+printf '== DMARC\n'; dig +short TXT _dmarc.<DOMAIN>
+printf '== MTA-STS\n'; dig +short TXT _mta-sts.<DOMAIN>
+printf '== TLS-RPT\n'; dig +short TXT _smtp._tls.<DOMAIN>
+
+# Check a mail server's STARTTLS certificate (needs outbound port 25, often blocked by ISPs)
+openssl s_client -starttls smtp -connect "$(dig +short MX <DOMAIN> | sort -n | awk 'NR==1{print $2}')":25 </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates
+
+
+
+% dns, dnssec, caa, tlsa, https, security
+
+@ dns-common
+
+# Validate DNSSEC locally (prints "fully validated" or the failure)
+delv @<RESOLVER> <DOMAIN> <RECORD_TYPE>
+
+# Show the DNSSEC validation chain step by step
+delv +vtrace @<RESOLVER> <DOMAIN> <RECORD_TYPE>
+
+# Show DNSSEC signatures (RRSIG) with the answer
+dig +dnssec +multi +noall +answer @<RESOLVER> <DOMAIN> <RECORD_TYPE>
+
+# Check whether the resolver validated the answer (look for the "ad" flag)
+dig +https @cloudflare-dns.com <DOMAIN> <RECORD_TYPE> | grep '^;; flags'
+
+# DS record at the parent (is the domain signed?)
+dig +short DS <DOMAIN>
+
+# DNSKEY records of a zone
+dig +multi +noall +answer DNSKEY <DOMAIN>
+
+# Test that a resolver enforces DNSSEC (should be SERVFAIL)
+dig @<RESOLVER> dnssec-failed.org A | grep -oE 'status: [A-Z]+'
+
+# CAA records (which CAs may issue certificates)
+dig +short CAA <DOMAIN>
+
+# HTTPS/SVCB record (HTTP/3, ALPN, IP hints, ECH)
+dig +short HTTPS <DOMAIN>
+
+# TLSA / DANE record for a service
+dig +short _<PORT>._tcp.<DOMAIN> TLSA
+
+$ PORT: printf "443\n25\n465\n993\n587"
+
+
+
+% dns, doh, dot, encrypted
+
+@ dns-common
+
+# Query over DNS-over-HTTPS
+dig +https +short @<DOH_SERVER> <DOMAIN> <RECORD_TYPE>
+
+# Query over DNS-over-TLS
+dig +tls +short @<DOT_SERVER> <DOMAIN> <RECORD_TYPE>
+
+# Query DNS-over-HTTPS with curl (JSON)
+curl -fsS "https://dns.google/resolve?name=<DOMAIN>&type=<RECORD_TYPE>" | jq
+
+# Check DNSSEC validation via DNS-over-HTTPS (AD = true means validated)
+curl -fsS "https://dns.google/resolve?name=<DOMAIN>&type=<RECORD_TYPE>" | jq '{Status, AD, Answer}'
+
+# Discover a resolver's encrypted DNS endpoints (DDR)
+dig +short _dns.resolver.arpa SVCB @<RESOLVER>
+
+
+
+% dns, resolver, public-ip, hijack, benchmark
+
+@ dns-common
+
+# Public IPv4 address (via HTTPS)
+curl -4 -fsS https://cloudflare.com/cdn-cgi/trace | awk -F= '$1=="ip"{print $2}'
+
+# Public IPv6 address (via HTTPS)
+curl -6 -fsS https://cloudflare.com/cdn-cgi/trace | awk -F= '$1=="ip"{print $2}'
+
+# Public IP address via DNS (wrong if your network intercepts DNS)
+dig +short TXT o-o.myaddr.l.google.com @ns1.google.com | tr -d '"' | head -1
+
+# Which resolver your DNS queries actually exit from
+dig +short TXT o-o.myaddr.l.google.com | tr -d '"'
+
+# Detect DNS interception (empty or non-Cloudflare answer means port 53 is redirected)
+dig +short @1.1.1.1 whoami.cloudflare TXT CH; dig +short @1.1.1.1 _dns.resolver.arpa SVCB
+
+# Compare an answer over plain DNS vs DNS-over-HTTPS
+printf 'plain: %s\ndoh:   %s\n' "$(dig +short @1.1.1.1 <DOMAIN> A | sort | tr '\n' ' ')" "$(dig +short +https @cloudflare-dns.com <DOMAIN> A | sort | tr '\n' ' ')"
+
+# Benchmark public resolvers
+for r in 1.1.1.1 8.8.8.8 9.9.9.9 208.67.222.222 "$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)"; do printf '%-26s %s\n' "$r" "$(dig @"$r" <DOMAIN> A | awk '/Query time/{print $4" ms"}')"; done
+
+# Show query time and which server answered
+dig +noall +stats <DOMAIN> | grep -E 'Query time|SERVER'
+
+# Query with an EDNS client subnet (see geo-based answers)
+dig +short +subnet=<SUBNET> @8.8.8.8 <DOMAIN> A
+
+$ SUBNET: printf "SUBNET\tCOMMENT\n1.2.3.0/24\tAustralia\n8.8.8.0/24\tUS\n81.2.69.0/24\tUK\n203.0.113.0/24\tdocumentation range" --- --column 1 --headers 1 --delimiter '\t'

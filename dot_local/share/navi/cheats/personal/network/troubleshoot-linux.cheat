@@ -1,0 +1,168 @@
+% troubleshoot-linux-common
+
+$ INTERFACE: { ip route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}'; ip -br link | awk '{print $1}'; } | awk '!seen[$0]++'
+$ CONNECTION: nmcli -t -f NAME connection show
+$ HOST: printf "1.1.1.1\n8.8.8.8\n%s\n" "$(ip route show default | awk '{print $3; exit}')"
+$ PORT: printf "443\n80\n22\n53\n25\n3389\n5432"
+
+
+
+% troubleshoot, linux, interface, route, gateway
+
+@ troubleshoot-linux-common
+
+# Show the default gateway and interface
+ip route show default
+
+# Show which interface, gateway and source IP are used to reach an address
+ip route get <HOST>
+
+# Show the IPv4 routing table
+ip -4 route
+
+# Show the IPv6 routing table
+ip -6 route
+
+# Show all routing policy rules (VPNs, Tailscale)
+ip rule show
+
+# Show interfaces and addresses, one line each
+ip -br addr
+
+# Show an interface's details (MTU, state, MAC)
+ip addr show <INTERFACE>
+
+# Show interface packet and error counters
+ip -s link show <INTERFACE>
+
+# Show NetworkManager device status
+nmcli device status
+
+# Show a device's IP, gateway, DNS and DHCP details
+nmcli device show <INTERFACE>
+
+# Show systemd-networkd link status (when not using NetworkManager)
+networkctl status <INTERFACE>
+
+# Renew the DHCP lease (NetworkManager)
+nmcli connection down '<CONNECTION>' && nmcli connection up '<CONNECTION>'
+
+# Renew the DHCP lease (systemd-networkd)
+sudo networkctl renew <INTERFACE>
+
+# Set an interface's MTU until reboot
+sudo ip link set dev <INTERFACE> mtu <MTU>
+
+# Bring an interface down and up again
+sudo ip link set <INTERFACE> down && sleep 2 && sudo ip link set <INTERFACE> up
+
+$ MTU: printf "1500\n1492\n1420\n1280\n9000"
+
+
+
+% troubleshoot, linux, ping, latency, mtu
+
+@ troubleshoot-linux-common
+
+# Ping with a timestamp on every line
+ping <HOST> | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "$l"; done
+
+# Ping N times and show the summary only
+ping -c <COUNT> -q <HOST>
+
+# Ping over IPv6
+ping -6 <HOST>
+
+# Ping until it answers (wait for a host to come back up)
+until ping -c1 -W1 <HOST> >/dev/null 2>&1; do sleep 1; done; echo "<HOST> is up"
+
+# Ping many hosts at once with a summary
+fping -c 5 -q <HOST> 1.1.1.1 8.8.8.8
+
+# Test a specific packet size without fragmentation
+ping -c 1 -M do -s <SIZE> <HOST>
+
+# Find the path MTU (largest unfragmented packet)
+for s in 1472 1464 1452 1440 1420 1400 1372 1300 1200; do ping -c1 -W2 -M do -s $s <HOST> >/dev/null 2>&1 && { echo "largest payload $s bytes = MTU $((s+28))"; break; }; done
+
+# Discover the path MTU hop by hop (no root needed)
+tracepath -n <HOST>
+
+# Trace the route (UDP, numeric)
+traceroute -n -w 2 -q 1 <HOST>
+
+# Trace the route using ICMP
+sudo traceroute -n -I -w 2 -q 1 <HOST>
+
+# Trace the route using TCP to a port (gets through firewalls that drop UDP/ICMP)
+sudo traceroute -n -T -p <PORT> -w 2 -q 1 <HOST>
+
+# Trace the IPv6 route
+traceroute -6 -n -w 2 -q 1 <HOST>
+
+# Continuous traceroute + ping per hop
+mtr -n <HOST>
+
+# Report mode: 100 probes per hop, then print a summary
+mtr -n -r -c 100 <HOST>
+
+$ COUNT: printf "10\n50\n100"
+$ SIZE: printf "SIZE\tCOMMENT\n1472\tfits 1500 MTU\n1452\tfits PPPoE 1492\n1372\tfits most VPNs\n1232\tsafe minimum" --- --column 1 --headers 1 --delimiter '\t'
+
+
+
+% troubleshoot, linux, port, reachability, tcp
+
+@ troubleshoot-linux-common
+
+; nc flags differ between netcat variants; these are for openbsd-netcat (Arch: openbsd-netcat, Debian: netcat-openbsd).
+
+# Check if a TCP port is open
+nc -zv -w 3 <HOST> <PORT>
+
+# Check a range of TCP ports
+nc -zv -w 2 <HOST> <PORT_RANGE> 2>&1 | grep succeeded
+
+# Check if a UDP port answers
+nc -zuv -w 3 <HOST> <PORT>
+
+# Check if a TCP port is open without netcat (bash only)
+timeout 3 bash -c '</dev/tcp/<HOST>/<PORT>' && echo open || echo closed
+
+# Check if a port is open over TLS and show the certificate subject
+openssl s_client -connect <HOST>:<PORT> -servername <HOST> </dev/null 2>/dev/null | openssl x509 -noout -subject -dates
+
+# Listen on a port to test inbound connectivity
+nc -lv <PORT>
+
+# Check whether the local firewall allows a port (firewalld / ufw / nftables)
+{ sudo firewall-cmd --list-all 2>/dev/null || sudo ufw status verbose 2>/dev/null || sudo nft list ruleset; } | less
+
+$ PORT_RANGE: printf "20-25\n80-90\n8000-8100\n1-1024"
+
+
+
+% troubleshoot, linux, wifi, speed, quality
+
+@ troubleshoot-linux-common
+
+# Show current Wi-Fi link (SSID, frequency, signal, bitrate)
+iw dev <INTERFACE> link
+
+# List nearby Wi-Fi networks with signal and channel
+nmcli -f IN-USE,SSID,BSSID,CHAN,RATE,SIGNAL,SECURITY device wifi list --rescan yes
+
+# Show Wi-Fi details with iwd
+iwctl station <INTERFACE> show
+
+# Show the regulatory domain (country) for Wi-Fi
+iw reg get
+
+# Download speed test (100 MB from Cloudflare)
+curl -o /dev/null -w 'download: %{speed_download} bytes/s\n' 'https://speed.cloudflare.com/__down?bytes=100000000'
+
+# LAN throughput test against another machine (run iperf3 -s there)
+iperf3 -c <HOST>
+
+# LAN throughput test in the reverse direction (server sends)
+iperf3 -c <HOST> -R

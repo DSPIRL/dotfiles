@@ -1,0 +1,54 @@
+% dns-macos-common
+
+$ NETWORK_SERVICE: networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//'
+$ MDNS_TYPE: printf "_ssh._tcp\n_http._tcp\n_https._tcp\n_smb._tcp\n_ipp._tcp\n_airplay._tcp\n_hap._tcp\n_home-assistant._tcp\n_googlecast._tcp\n_raop._tcp"
+
+
+
+% dns, macos, resolver, cache, mdns, bonjour
+
+@ dns-macos-common
+
+; dig bypasses the macOS resolver; use dscacheutil to see what apps actually get (hosts file, VPN/Tailscale split DNS).
+
+# Resolve a name the way macOS apps do
+dscacheutil -q host -a name <DOMAIN>
+
+# Show macOS DNS configuration (resolvers, search domains, scoped resolvers)
+scutil --dns
+
+# List DNS servers currently in use
+scutil --dns | awk '/nameserver\[[0-9]+\]/{print $3}' | sort -u
+
+# Flush the macOS DNS cache
+sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+
+# Show DNS servers set on a network service
+networksetup -getdnsservers '<NETWORK_SERVICE>'
+
+# Set DNS servers on a network service
+networksetup -setdnsservers '<NETWORK_SERVICE>' <DNS_SERVERS>
+
+# Reset a network service to DHCP-provided DNS
+networksetup -setdnsservers '<NETWORK_SERVICE>' Empty
+
+# Send one domain's queries to a specific resolver (split DNS)
+sudo mkdir -p /etc/resolver && echo 'nameserver <IP>' | sudo tee /etc/resolver/<DOMAIN>
+
+# Remove a per-domain resolver
+sudo rm /etc/resolver/<DOMAIN>
+
+# Edit the hosts file
+sudo "${EDITOR:-vi}" /etc/hosts
+
+# Browse Bonjour/mDNS service types on the network
+timeout 5 dns-sd -B _services._dns-sd._udp local.
+
+# Browse Bonjour/mDNS instances of a service type
+timeout 5 dns-sd -B <MDNS_TYPE> local.
+
+# Resolve a .local hostname via mDNS
+timeout 5 dns-sd -G v4v6 <MDNS_HOST>
+
+$ DNS_SERVERS: printf "DNS_SERVERS\tCOMMENT\n1.1.1.1 1.0.0.1 2606:4700:4700::1111 2606:4700:4700::1001\tCloudflare\n9.9.9.9 149.112.112.112 2620:fe::fe 2620:fe::9\tQuad9\n8.8.8.8 8.8.4.4 2001:4860:4860::8888 2001:4860:4860::8844\tGoogle" --- --column 1 --headers 1 --delimiter '\t'
+$ MDNS_HOST: echo "$(scutil --get LocalHostName).local"

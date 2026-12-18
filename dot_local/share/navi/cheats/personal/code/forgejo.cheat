@@ -1,0 +1,280 @@
+% forgejo-common
+
+; fj is forgejo-cli. Without -r it acts on the repo of the current directory (its git remote picks the host).
+; Issue and PR IDs also accept owner/repo#N.
+
+$ HOST: fj auth list
+$ PR: fj pr search | sed -nE 's/^#([0-9]+): /\1\t/p' --- --column 1 --delimiter '\t'
+$ ALL_PR: fj pr search --state all | sed -nE 's/^#([0-9]+): /\1\t/p' --- --column 1 --delimiter '\t'
+$ ISSUE: fj issue search | sed -nE 's/^#([0-9]+): /\1\t/p' --- --column 1 --delimiter '\t'
+$ RELEASE: fj release list | sed 's/ *$//'
+$ ASSET: fj release view '<RELEASE>' | sed -n '/^[0-9]* assets*$/,$p' | sed -n 's/^- //p'
+$ BRANCH: git branch --format='%(refname:short)'
+$ BASE: git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
+$ MERGE_METHOD: printf "squash\nmerge\nrebase\nrebase-merge\nfast-forward-only\nmanual"
+$ STATE: printf "open\nclosed\nall"
+$ PAGE: fj wiki contents | sed -n 's/^- //p'
+$ MY_REPO: fj -H '<HOST>' user repos --sort modified | sed -n 's/^- //p'
+
+
+
+% forgejo, fj, auth
+
+@ forgejo-common
+
+# List the instances I'm logged into
+fj auth list
+
+# Log in to a Forgejo instance in the browser
+fj -H '<HOST>' auth login
+
+# Log in to a Forgejo instance with an application token (read from stdin)
+fj -H '<HOST>' auth add-token
+
+# Use SSH for clones on an instance by default
+fj -H '<HOST>' auth use-ssh true
+
+# Show who I'm logged in as on an instance
+fj -H '<HOST>' whoami
+
+# Log out of an instance
+fj auth logout '<HOST>'
+
+
+
+% forgejo, fj, repo, clone, fork
+
+@ forgejo-common
+
+# List my repos on an instance
+fj -H '<HOST>' user repos --sort modified
+
+# List a user's or org's repos
+fj -H '<HOST>' user repos '<OWNER>'
+
+# List my starred repos
+fj -H '<HOST>' user repos --starred
+
+# Clone one of my repos over SSH
+fj -H '<HOST>' repo clone --ssh true '<MY_REPO>'
+
+# Clone a repo
+fj -H '<HOST>' repo clone '<OWNER_REPO>'
+
+# Show a repo's info
+fj -H '<HOST>' repo view '<OWNER_REPO>'
+
+# Show the current repo's info
+fj repo view
+
+# Show a repo's README
+fj -H '<HOST>' repo readme '<OWNER_REPO>'
+
+# Open the current repo in the browser
+fj repo browse
+
+# Create a repo from the current directory and push the current branch
+fj -H '<HOST>' repo create '<NAME>' --private --push --ssh true
+
+# Create an empty repo
+fj -H '<HOST>' repo create '<NAME>' --private --description '<DESCRIPTION>'
+
+# Fork a repo onto my account
+fj -H '<HOST>' repo fork '<OWNER_REPO>'
+
+# Mirror an existing repo into Forgejo
+fj -H '<HOST>' repo migrate --mirror '<URL>' '<NAME>'
+
+# Migrate a GitHub repo with issues, PRs and releases (token read from stdin)
+fj -H '<HOST>' repo migrate --service github --token --include issues,prs,labels,milestones,releases,wiki '<URL>' '<NAME>'
+
+# List a repo's tags
+fj tag list
+
+# List a repo's wiki pages
+fj wiki contents
+
+# Show a wiki page
+fj wiki view '<PAGE>'
+
+
+
+% forgejo, fj, pr, pull request
+
+@ forgejo-common
+
+# List open PRs
+fj pr search
+
+# List PRs in another repo
+fj -H '<HOST>' pr search -r '<OWNER_REPO>' --state <STATE>
+
+# Search PRs by text
+fj pr search '<QUERY>' --state <STATE>
+
+# List my open PRs
+fj pr search --creator "$(fj whoami | awk '{print $NF}' | cut -d@ -f1)"
+
+# View a PR
+fj pr view <PR>
+
+# View a PR's comments
+fj pr view <PR> comments
+
+# View a PR's diff
+fj pr view <PR> diff
+
+# List the files a PR changes
+fj pr view <PR> files
+
+# List a PR's commits
+fj pr view <PR> commits
+
+# Show a PR's merge and CI status
+fj pr status <PR>
+
+# Wait for a PR's checks to finish
+fj pr status <PR> --wait
+
+# List reviews on a PR
+fj pr review <PR> list
+
+# Open a PR in the browser
+fj pr browse <PR>
+
+# Check out a PR in a new branch
+fj pr checkout <PR>
+
+# Create a PR, filling title and body from commits
+fj pr create --autofill
+
+# Create a PR against a base branch
+fj pr create --autofill --base <BASE>
+
+# Create a draft PR
+fj pr create 'WIP: <TITLE>' --body '<BODY>'
+
+# Create a PR with a title and body
+fj pr create '<TITLE>' --body '<BODY>' --base <BASE> --head <BRANCH>
+
+# Create a PR in the browser
+fj pr create --web
+
+# Request a reviewer on a PR
+fj pr review <PR> request '<REVIEWER>'
+
+# Comment on a PR
+fj pr comment <PR> '<BODY>'
+
+# Merge a PR and delete its branch
+fj pr merge <PR> --method <MERGE_METHOD> --delete
+
+# Close a PR without merging
+fj pr close <PR>
+
+# View a closed or merged PR
+fj pr view <ALL_PR>
+
+
+
+% forgejo, fj, issue
+
+@ forgejo-common
+
+# List open issues
+fj issue search
+
+# List issues in another repo
+fj -H '<HOST>' issue search -r '<OWNER_REPO>' --state <STATE>
+
+# Search issues by text
+fj issue search '<QUERY>' --state <STATE>
+
+# List issues with a label
+fj issue search --labels '<LABEL>'
+
+# List issues assigned to me
+fj issue search --assignee "$(fj whoami | awk '{print $NF}' | cut -d@ -f1)"
+
+# View an issue
+fj issue view <ISSUE>
+
+# View an issue's comments
+fj issue view <ISSUE> comments
+
+# Open an issue in the browser
+fj issue browse <ISSUE>
+
+# Create an issue
+fj issue create '<TITLE>' --body '<BODY>'
+
+# Create an issue in the browser
+fj issue create '<TITLE>' --web
+
+# Comment on an issue
+fj issue comment <ISSUE> '<BODY>'
+
+# Close an issue with a comment
+fj issue close <ISSUE> --with-msg '<BODY>'
+
+# List milestones
+fj milestone search
+
+
+
+% forgejo, fj, release, tag, download
+
+@ forgejo-common
+
+# List releases
+fj release list
+
+# List releases in another repo
+fj -H '<HOST>' release list -r '<OWNER_REPO>'
+
+# View a release and its assets
+fj release view '<RELEASE>'
+
+# Download a release asset
+fj release asset download '<RELEASE>' '<ASSET>' --output '<ASSET>'
+
+# Download a release asset from another repo
+fj -H '<HOST>' release asset download -r '<OWNER_REPO>' '<RELEASE_NAME>' '<ASSET_NAME>' --output '<ASSET_NAME>'
+
+# Create a release from an existing tag
+fj release create '<NAME>' --tag '<GIT_TAG>' --body '<BODY>'
+
+# Create a release and its tag with attached files
+fj release create '<NAME>' --create-tag --body '<BODY>' --attach '<FILE>'
+
+# Create a draft release
+fj release create '<NAME>' --tag '<GIT_TAG>' --draft --body '<BODY>'
+
+# Attach a file to an existing release
+fj release asset create '<RELEASE>' '<FILE>'
+
+$ GIT_TAG: git tag --sort=-creatordate
+$ FILE: find . -maxdepth 2 -type f ! -path './.git/*' ! -name '.DS_Store' | sed 's|^\./||' | sort
+
+
+
+% forgejo, fj, actions, ci
+
+@ forgejo-common
+
+# List recent Actions tasks
+fj actions tasks
+
+# List Actions tasks in another repo
+fj -H '<HOST>' actions tasks -r '<OWNER_REPO>'
+
+# Dispatch a workflow on a branch
+fj actions dispatch '<WORKFLOW>' '<BRANCH>'
+
+# List Actions variables
+fj actions variables list
+
+# List Actions secrets
+fj actions secrets list
+
+$ WORKFLOW: ls .forgejo/workflows 2>/dev/null || ls .github/workflows

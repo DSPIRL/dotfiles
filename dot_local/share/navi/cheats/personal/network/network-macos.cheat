@@ -1,0 +1,19 @@
+% network, macos, connections, address
+
+# Show all TCP connections and their states
+netstat -anv -p tcp
+
+# Count TCP connections by state
+netstat -an -p tcp | awk 'NR>2{print $6}' | sort | uniq -c | sort -nr
+
+# Live network usage per process (q to quit)
+nettop -P -m tcp
+
+# One-shot bytes in/out per process
+nettop -P -L 1 -J bytes_in,bytes_out | sort -t, -k2 -nr | head -20
+
+# Find primary, local IP address (interface of the default route)
+ipconfig getifaddr "$(route -n get default | awk '/interface/{print $2}')"
+
+# List IP addresses on every interface
+ifconfig | awk '/^[a-z]/{i=$1} /inet6? /{print i, $1, $2}' | grep -v '%'

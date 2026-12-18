@@ -1,0 +1,147 @@
+% age-common
+
+; Post-quantum (age1pq1...) and classic recipients (age1..., ssh-...) can't be mixed in one file.
+; SSH recipients: ssh-ed25519 and ssh-rsa only (no ecdsa, sk-*, or post-quantum SSH keys); they are not post-quantum.
+
+$ KEY_FILE: printf '%s\n' "$HOME/.config/age/keys.txt" "$HOME/.config/age/keys-classic.txt" "./key.txt"
+$ IDENTITY: { find "$HOME/.config/age" "$HOME/.config/sops/age" "$HOME/.age" . -maxdepth 2 -type f -print0 2>/dev/null | xargs -0 grep -lsIE '^AGE-(SECRET-KEY-|PLUGIN-)'; find "$HOME/.ssh" -maxdepth 1 -type f -name '*.pub' 2>/dev/null | sed 's/\.pub$//'; } | sort -u
+$ RECIPIENTS_FILE: find "$HOME/.config/age" "$HOME/.age" "$HOME/.ssh" . -maxdepth 2 -type f -print0 2>/dev/null | xargs -0 grep -lsIE '^(age1|ssh-ed25519 |ssh-rsa )' | sort -u
+$ RECIPIENTS_FILES: find "$HOME/.config/age" "$HOME/.age" "$HOME/.ssh" . -maxdepth 2 -type f -print0 2>/dev/null | xargs -0 grep -lsIE '^(age1|ssh-ed25519 |ssh-rsa )' | sort -u --- --multi --map "sed 's/^/-R /' | tr '\n' ' '"
+$ SSH_PUBKEY: find "$HOME/.ssh" -maxdepth 1 -type f -name '*.pub' -print0 2>/dev/null | xargs -0 grep -lsE '^(ssh-ed25519|ssh-rsa) ' | sort
+$ FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' ! -name '*.age' | sed 's|^\./||' | sort
+$ AGE_FILE: find . -maxdepth 2 -type f \( -name '*.age' -o -name '*.asc' \) | sed 's|^\./||' | sort
+$ DIR: find . -maxdepth 2 -type d ! -path '*/.git*' ! -name '.' | sed 's|^\./||' | sort
+
+
+
+% age, keys, keygen
+
+@ age-common
+
+# Generate a post-quantum key pair (ML-KEM-768 + X25519, default)
+mkdir -p "$(dirname <KEY_FILE>)" && age-keygen -o <KEY_FILE>
+
+# Generate a classic X25519 key pair (short age1... recipient)
+mkdir -p "$(dirname <KEY_FILE>)" && age-keygen -pq=false -o <KEY_FILE>
+
+# Print the public recipient of an identity file
+age-keygen -y <IDENTITY>
+
+# Save the public recipient of an identity file as a recipients file
+age-keygen -y <IDENTITY> > <RECIPIENTS_OUT>
+
+
+
+% age, encrypt
+
+@ age-common
+
+# Encrypt a file to one recipient
+age -r '<RECIPIENT>' -o <FILE>.age <FILE>
+
+# Encrypt a file to several recipients
+age -r '<RECIPIENT>' -r '<OTHER_RECIPIENT>' -o <FILE>.age <FILE>
+
+# Encrypt a file to a recipients file
+age -R <RECIPIENTS_FILE> -o <FILE>.age <FILE>
+
+# Encrypt a file to several recipients files
+age <RECIPIENTS_FILES> -o <FILE>.age <FILE>
+
+# Encrypt a file to your own identity file
+age -e -i <IDENTITY> -o <FILE>.age <FILE>
+
+# Encrypt a file with a passphrase (prompts; leave empty to autogenerate one)
+age -p -o <FILE>.age <FILE>
+
+# Encrypt a file to ASCII armor (PEM text)
+age -a -R <RECIPIENTS_FILE> -o <FILE>.age <FILE>
+
+# Encrypt a file with a passphrase to ASCII armor
+age -p -a -o <FILE>.age <FILE>
+
+# Encrypt a file to an SSH public key (ed25519 or rsa)
+age -R <SSH_PUBKEY> -o <FILE>.age <FILE>
+
+# Encrypt a file to a GitHub user's SSH keys (unsupported key types are skipped)
+curl -fsSL 'https://github.com/<GITHUB_USER>.keys' | age -R - -o <FILE>.age <FILE>
+
+# Encrypt a directory (tar stream)
+tar -czf - <DIR> | age -R <RECIPIENTS_FILE> -o "$(basename <DIR>).tar.gz.age"
+
+# Encrypt a directory with a passphrase (tar stream)
+tar -czf - <DIR> | age -p -o "$(basename <DIR>).tar.gz.age"
+
+# Encrypt a string to ASCII armor
+printf '%s' '<STRING>' | age -a -R <RECIPIENTS_FILE>
+
+# Encrypt clipboard text to ASCII armor
+{ pbpaste 2>/dev/null || wl-paste 2>/dev/null || xclip -o -selection clipboard; } | age -a -R <RECIPIENTS_FILE>
+
+# Encrypt stdin to a file
+age -R <RECIPIENTS_FILE> -o <OUTPUT_FILE>
+
+
+
+% age, decrypt
+
+@ age-common
+
+# Decrypt a file with an identity file or SSH private key
+age -d -i <IDENTITY> -o "$(basename <AGE_FILE> .age)" <AGE_FILE>
+
+# Decrypt a file to stdout
+age -d -i <IDENTITY> <AGE_FILE>
+
+# Decrypt a passphrase-encrypted file (prompts)
+age -d -o "$(basename <AGE_FILE> .age)" <AGE_FILE>
+
+# Decrypt and extract an encrypted directory (tar stream)
+age -d -i <IDENTITY> <AGE_FILE> | tar -xzf -
+
+# Decrypt and extract a passphrase-encrypted directory (tar stream)
+age -d <AGE_FILE> | tar -xzf -
+
+# List the contents of an encrypted directory without extracting
+age -d -i <IDENTITY> <AGE_FILE> | tar -tzf -
+
+# Decrypt clipboard text (armored) to stdout
+{ pbpaste 2>/dev/null || wl-paste 2>/dev/null || xclip -o -selection clipboard; } | age -d -i <IDENTITY>
+
+
+
+% age, inspect, header
+
+@ age-common
+
+# Show which recipient types an encrypted file uses (X25519, mlkem768x25519, ssh-ed25519, ssh-rsa, scrypt)
+if head -c 40 <AGE_FILE> | grep -q 'BEGIN AGE'; then sed '1d;$d' <AGE_FILE> | tr -d '\r\n' | base64 -d 2>/dev/null; else cat <AGE_FILE>; fi | head -c 65536 | LC_ALL=C grep -a '^-> ' | cut -d' ' -f2 | sort | uniq -c
+
+# Check whether a file is age-encrypted (binary or armored)
+head -c 40 <AGE_FILE> | LC_ALL=C grep -aqE '^(age-encryption\.org/v1|-----BEGIN AGE ENCRYPTED FILE-----)' && echo AGE || echo 'NOT AGE'
+
+
+
+% age, yubikey, plugin, hardware
+
+@ age-common
+
+; Requires age-plugin-yubikey on PATH.
+
+# Set up a new age identity on a YubiKey (interactive)
+age-plugin-yubikey
+
+# List age recipients stored on connected YubiKeys
+age-plugin-yubikey --list
+
+# Append YubiKey identity stubs to an identity file
+mkdir -p "$(dirname <YUBIKEY_IDENTITY_FILE>)" && age-plugin-yubikey --identity >> <YUBIKEY_IDENTITY_FILE>
+
+# Encrypt a file to a YubiKey recipient
+age -r '<YUBIKEY_RECIPIENT>' -o <FILE>.age <FILE>
+
+# Decrypt a file with a YubiKey identity file
+age -d -i <IDENTITY> -o "$(basename <AGE_FILE> .age)" <AGE_FILE>
+
+$ YUBIKEY_IDENTITY_FILE: printf '%s\n' "$HOME/.config/age/yubikey-identity.txt"
+$ YUBIKEY_RECIPIENT: age-plugin-yubikey --list 2>/dev/null | grep '^age1yubikey1'

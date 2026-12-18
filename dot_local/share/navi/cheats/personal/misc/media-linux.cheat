@@ -1,0 +1,30 @@
+% media-linux-common
+
+$ VIDEO: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(mp4|mkv|mov|webm|avi|m4v|ts|flv|wmv|mpg|mpeg)$' | sort
+$ BITRATE: printf "6M\n4M\n8M\n12M\n2M"
+$ QP: printf "24\n20\n28\n32"
+$ RENDER_NODE: ls /dev/dri/renderD* 2>/dev/null
+
+
+
+% media, ffmpeg, vaapi, hardware, encode
+
+@ media-linux-common
+
+# VAAPI H.264 hardware encode (bitrate)
+ffmpeg -hide_banner -vaapi_device <RENDER_NODE> -i <VIDEO> -vf 'format=nv12,hwupload' -c:v h264_vaapi -b:v <BITRATE> -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# VAAPI HEVC hardware encode (constant QP)
+ffmpeg -hide_banner -vaapi_device <RENDER_NODE> -i <VIDEO> -vf 'format=nv12,hwupload' -c:v hevc_vaapi -qp <QP> -tag:v hvc1 -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# VAAPI hardware decode and H.264 encode (frames stay on the GPU)
+ffmpeg -hide_banner -hwaccel vaapi -hwaccel_device <RENDER_NODE> -hwaccel_output_format vaapi -i <VIDEO> -c:v h264_vaapi -b:v <BITRATE> -c:a copy <OUTPUT_FILE>
+
+# NVENC H.264 hardware encode (NVIDIA)
+ffmpeg -hide_banner -i <VIDEO> -c:v h264_nvenc -preset p5 -cq <QP> -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# Show VAAPI driver and supported profiles (libva-utils)
+vainfo --display drm --device <RENDER_NODE>
+
+# List hardware encoders available to ffmpeg
+ffmpeg -hide_banner -encoders | grep -iE 'vaapi|nvenc|qsv|vulkan'

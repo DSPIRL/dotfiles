@@ -1,5 +1,7 @@
 atuin
 bat
+bind
+blueutil
 btop
 cfn-format
 cfn-lint
@@ -8,8 +10,10 @@ forgejo-cli
 fzf
 ghostty
 htop
+iperf3
 jj
 jq
+mtr
 navi
 neovim
 nushell

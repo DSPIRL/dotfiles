@@ -1,0 +1,143 @@
+% troubleshoot-macos-common
+
+$ INTERFACE: { route -n get default 2>/dev/null | awk '/interface/{print $2}'; ifconfig -l | tr ' ' '\n'; } | awk '!seen[$0]++'
+$ NETWORK_SERVICE: networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//'
+$ HOST: printf "1.1.1.1\n8.8.8.8\n%s\n" "$(route -n get default | awk '/gateway/{print $2}')"
+$ PORT: printf "443\n80\n22\n53\n25\n3389\n5432"
+
+
+
+% troubleshoot, interface, route, gateway
+
+@ troubleshoot-macos-common
+
+# Show the default gateway and interface
+route -n get default | awk '/gateway|interface/'
+
+# Show which interface and gateway are used to reach an address
+route -n get <HOST> | awk '/gateway|interface/'
+
+# Show the IPv6 route to an address
+route -n get -inet6 <HOST> | awk '/gateway|interface/'
+
+# Show the IPv4 routing table
+netstat -rn -f inet
+
+# Show the IPv6 routing table
+netstat -rn -f inet6
+
+# Show network reachability and primary interfaces (VPNs included)
+scutil --nwi
+
+# Show an interface's addresses, MTU and status
+ifconfig <INTERFACE>
+
+# Show the DHCP lease (router, DNS servers, lease time)
+ipconfig getpacket <INTERFACE>
+
+# Renew the DHCP lease
+sudo ipconfig set <INTERFACE> DHCP
+
+# Show the MTU of a network service
+networksetup -getMTU '<NETWORK_SERVICE>'
+
+# Turn a network service off and on again
+networksetup -setnetworkserviceenabled '<NETWORK_SERVICE>' off && sleep 2 && networksetup -setnetworkserviceenabled '<NETWORK_SERVICE>' on
+
+
+
+% troubleshoot, ping, latency, mtu
+
+@ troubleshoot-macos-common
+
+# Ping with a timestamp on every line
+ping --apple-time <HOST>
+
+# Ping N times and show the summary only
+ping -c <COUNT> -q <HOST>
+
+# Ping over IPv6
+ping6 <HOST>
+
+# Ping until it answers (wait for a host to come back up)
+until ping -c1 -t1 <HOST> >/dev/null 2>&1; do sleep 1; done; echo "<HOST> is up"; say up 2>/dev/null
+
+# Ping many hosts at once with a summary
+fping -c 5 -q <HOST> 1.1.1.1 8.8.8.8
+
+# Test a specific packet size without fragmentation
+ping -c 1 -D -s <SIZE> <HOST>
+
+# Find the path MTU (largest unfragmented packet)
+for s in 1472 1464 1452 1440 1420 1400 1372 1300 1200; do ping -c1 -D -t2 -s $s <HOST> >/dev/null 2>&1 && { echo "largest payload $s bytes = MTU $((s+28))"; break; }; done
+
+# Trace the route (UDP, numeric)
+traceroute -n -w 2 -q 1 <HOST>
+
+# Trace the route using ICMP
+traceroute -n -P icmp -w 2 -q 1 <HOST>
+
+# Trace the route using TCP to a port (gets through firewalls that drop UDP/ICMP)
+sudo traceroute -n -P tcp -p <PORT> -w 2 -q 1 <HOST>
+
+# Trace the IPv6 route
+traceroute6 -n -w 2 -q 1 <HOST>
+
+# Continuous traceroute + ping per hop (brew install mtr)
+sudo mtr -n <HOST>
+
+$ COUNT: printf "10\n50\n100"
+$ SIZE: printf "SIZE\tCOMMENT\n1472\tfits 1500 MTU\n1452\tfits PPPoE 1492\n1372\tfits most VPNs\n1232\tsafe minimum" --- --column 1 --headers 1 --delimiter '\t'
+
+
+
+% troubleshoot, port, reachability, tcp
+
+@ troubleshoot-macos-common
+
+# Check if a TCP port is open
+nc -zv -G 3 <HOST> <PORT>
+
+# Check a range of TCP ports
+nc -zv -G 2 <HOST> <PORT_RANGE> 2>&1 | grep succeeded
+
+# Check if a UDP port answers
+nc -zuv -w 3 <HOST> <PORT>
+
+# Check if a port is open over TLS and show the certificate subject
+openssl s_client -connect <HOST>:<PORT> -servername <HOST> </dev/null 2>/dev/null | openssl x509 -noout -subject -dates
+
+# Listen on a port to test inbound connectivity
+nc -lv <PORT>
+
+# Time how long a TCP connect takes
+time nc -z -G 5 <HOST> <PORT>
+
+$ PORT_RANGE: printf "20-25\n80-90\n8000-8100\n1-1024"
+
+
+
+% troubleshoot, wifi, speed, quality
+
+@ troubleshoot-macos-common
+
+# Show current Wi-Fi details (band, channel, signal/noise, rate, security)
+system_profiler SPAirPortDataType 2>/dev/null | awk '/Current Network Information:/{f=1;next} /Other Local Wi-Fi Networks:/{f=0} f' | grep -E '^ +(PHY Mode|Channel|Security|Signal / Noise|Transmit Rate|MCS Index):'
+
+# Show Wi-Fi diagnostics (SSID, RSSI, noise, channel)
+sudo wdutil info
+
+# Run Apple's network quality test (throughput and responsiveness)
+networkQuality -v
+
+# Run the network quality test on a specific interface
+networkQuality -v -I <INTERFACE>
+
+# Run upload and download tests one after another (more accurate per direction)
+networkQuality -s -v
+
+# Network quality as JSON
+networkQuality -c | jq '{download_Mbps: (.dl_throughput/1e6), upload_Mbps: (.ul_throughput/1e6), responsiveness_rpm: .responsiveness}'
+
+# LAN throughput test against another machine (brew install iperf3; run iperf3 -s there)
+iperf3 -c <HOST>

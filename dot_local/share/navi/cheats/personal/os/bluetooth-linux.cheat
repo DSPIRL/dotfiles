@@ -1,0 +1,129 @@
+% bluetooth-linux-common
+
+; BlueZ tools: bluetoothctl, btmgmt, btmon (packages: bluez, bluez-utils on Arch/CachyOS).
+
+$ DEVICE: bluetoothctl devices | awk '{a=$2; $1=$2=""; sub(/^ +/,""); print a "\t" $0}' --- --column 1 --delimiter '\t' --header "ADDRESS  NAME"
+$ PAIRED: bluetoothctl devices Paired | awk '{a=$2; $1=$2=""; sub(/^ +/,""); print a "\t" $0}' --- --column 1 --delimiter '\t' --header "ADDRESS  NAME"
+$ CONTROLLER: bluetoothctl list | awk '{print $2 "\t" $3}' --- --column 1 --delimiter '\t'
+$ SECONDS: printf "10\n5\n20\n30"
+
+
+
+% bluetooth, linux, status
+
+@ bluetooth-linux-common
+
+# Check the Bluetooth service
+systemctl status bluetooth
+
+# Start and enable the Bluetooth service
+sudo systemctl enable --now bluetooth
+
+# Check whether Bluetooth is blocked (soft/hard)
+rfkill list bluetooth
+
+# Unblock Bluetooth
+rfkill unblock bluetooth
+
+# Show the controller (address, powered, discoverable, pairable)
+bluetoothctl show
+
+# List controllers
+bluetoothctl list
+
+# Select a controller when there are several
+bluetoothctl select <CONTROLLER>
+
+# Turn Bluetooth on
+bluetoothctl power on
+
+# Turn Bluetooth off and on again
+bluetoothctl power off && sleep 2 && bluetoothctl power on
+
+# Show the controller in detail (features, LE support, versions)
+btmgmt info
+
+
+
+% bluetooth, linux, scan, discovery
+
+@ bluetooth-linux-common
+
+# Scan for devices for N seconds (classic and LE)
+bluetoothctl --timeout <SECONDS> scan on
+
+# Scan for Bluetooth Low Energy devices only
+bluetoothctl --timeout <SECONDS> scan le
+
+# Scan for classic (BR/EDR) devices only
+bluetoothctl --timeout <SECONDS> scan bredr
+
+# Scan and show signal strength (RSSI) per device
+sudo btmgmt find
+
+# Scan LE only with signal strength
+sudo btmgmt find -l
+
+# List all known devices
+bluetoothctl devices
+
+# List paired / connected / trusted devices
+bluetoothctl devices <FILTER>
+
+# Make this machine discoverable
+bluetoothctl discoverable on
+
+$ FILTER: printf "Paired\nConnected\nTrusted\nBonded"
+
+
+
+% bluetooth, linux, pair, connect
+
+@ bluetooth-linux-common
+
+; Put the device in pairing mode, scan first so BlueZ knows it, then pair, trust and connect.
+
+# Pair, trust and connect to a device
+bluetoothctl pair <DEVICE> && bluetoothctl trust <DEVICE> && bluetoothctl connect <DEVICE>
+
+# Connect to a paired device
+bluetoothctl connect <PAIRED>
+
+# Disconnect a device
+bluetoothctl disconnect <PAIRED>
+
+# Show device details (name, class, RSSI, battery, services)
+bluetoothctl info <DEVICE>
+
+# Show a device's battery level
+bluetoothctl info <PAIRED> | grep -i battery
+
+# Remove (forget) a device
+bluetoothctl remove <DEVICE>
+
+# Block a device
+bluetoothctl block <DEVICE>
+
+
+
+% bluetooth, linux, troubleshoot, capture
+
+@ bluetooth-linux-common
+
+# Watch live Bluetooth traffic (HCI)
+sudo btmon
+
+# Capture Bluetooth traffic to a file for Wireshark
+sudo btmon -w bluetooth-$(date +%Y%m%d-%H%M%S).btsnoop
+
+# Follow the Bluetooth service log
+journalctl -u bluetooth -f
+
+# Show kernel Bluetooth messages
+sudo dmesg | grep -i bluetooth
+
+# Show the Bluetooth adapter on USB or PCI
+lsusb | grep -i bluetooth; lspci | grep -i bluetooth
+
+# Restart Bluetooth (service, then the btusb kernel module)
+sudo systemctl restart bluetooth && sudo modprobe -r btusb && sudo modprobe btusb

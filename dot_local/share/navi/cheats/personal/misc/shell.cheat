@@ -129,7 +129,7 @@ grep -r <string> *
 sed -i s/<original-text>/<new-text>/g <filename-txt>
 
 # MD5 hash for files
-md5 <filename-txt>
+md5sum <filename-txt>
 
 # MD5 hash for folders
 tar c <folder> | md5sum

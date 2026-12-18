@@ -1,4 +1,4 @@
-% osx, mac os
+% macos, system
 
 # Copy <file_or_dir> to <target_path>, and remove all target files and directories `@` attribute
 cp -RX <file_or_dir> <target_path>

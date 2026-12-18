@@ -1,0 +1,172 @@
+% resources-linux-common
+
+$ PID: printf 'PID\tCOMMAND\n'; ps -eo pid=,comm= | sed -E 's/^ *([0-9]+) +/\1\t/' --- --column 1 --headers 1 --delimiter '\t'
+$ PROCESS_NAME: ps -eo comm= | sort -u
+$ MOUNT: findmnt -rno TARGET | sort -u
+$ DIR: printf '.\n%s\n/\n' "$HOME"; find . -maxdepth 2 -type d ! -path '*/.git*' ! -name '.' | sort
+$ N: printf "10\n20\n50"
+$ JOURNAL_SIZE: printf "200M\n500M\n1G"
+$ KEEP: printf "1\n2\n3"
+
+
+
+% process, ps, cpu, memory, linux
+
+@ resources-linux-common
+
+# Top processes by memory (RSS in KB)
+ps -eo pid,ppid,%mem,rss,comm --sort=-%mem | head -n <N>
+
+# Top processes by CPU
+ps -eo pid,ppid,%cpu,time,comm --sort=-%cpu | head -n <N>
+
+# One-shot top snapshot sorted by memory
+top -bn1 -o %MEM | head -n $((<N> + 7))
+
+# One-shot top snapshot sorted by CPU
+top -bn1 -o %CPU | head -n $((<N> + 7))
+
+# List processes matching a pattern with their full command line
+pgrep -af '<PATTERN>'
+
+# Process tree of a PID with PIDs and arguments
+pstree -ap <PID>
+
+# Ancestors of a PID
+pstree -sp <PID>
+
+# Whole process tree (no pstree)
+ps -ejH
+
+# Process tree as a forest with full commands
+ps -eo pid,ppid,user,args --forest
+
+# Working directory of a process
+readlink /proc/<PID>/cwd
+
+# Full command line of a process from /proc
+tr '\0' ' ' < /proc/<PID>/cmdline; echo
+
+# Environment of a process
+tr '\0' '\n' < /proc/<PID>/environ
+
+# Status of a process (state, memory, threads)
+cat /proc/<PID>/status
+
+# Users of a mounted filesystem, verbose (blocks unmount)
+fuser -vm <MOUNT>
+
+; Preview with the cheat above first.
+# Kill all processes using a mounted filesystem
+fuser -km <MOUNT>
+
+
+
+% memory, ram, swap, linux
+
+@ resources-linux-common
+
+# Memory overview
+free -h
+
+# Detailed memory info
+cat /proc/meminfo
+
+# Swap devices and usage
+swapon --show
+
+# Memory pressure stall info
+cat /proc/pressure/memory
+
+
+
+% limits, ulimit, files, linux
+
+@ resources-linux-common
+
+# Open file limits of a process
+grep -i 'open files' /proc/<PID>/limits
+
+# Open file limits of a process (prlimit)
+prlimit -n -p <PID>
+
+# Number of open file descriptors of a process
+ls /proc/<PID>/fd | wc -l
+
+# System-wide open files (allocated, free, max)
+cat /proc/sys/fs/file-nr
+
+# Systemd default open file limit
+systemctl show --property DefaultLimitNOFILE
+
+
+
+% disk, io, iotop, linux
+
+@ resources-linux-common
+
+# Processes doing disk I/O right now (accumulated)
+sudo iotop -oPa
+
+# Disk I/O of one process
+cat /proc/<PID>/io
+
+# Per-process disk I/O every second (sysstat)
+pidstat -d 1
+
+# Disk I/O statistics per device every second (sysstat)
+iostat -dxh 1
+
+# Pressure stall info for I/O
+cat /proc/pressure/io
+
+
+
+% disk, cleanup, journal, pacman, cache, linux
+
+@ resources-linux-common
+
+# Interactive disk usage browser (gdu)
+gdu <DIR>
+
+# Non-interactive disk usage summary (gdu)
+gdu -n -x <DIR>
+
+# Block devices with sizes and mount points
+lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS
+
+# Disk usage of the systemd journal
+journalctl --disk-usage
+
+; Check the size with the cheat above first.
+# Shrink the systemd journal to a size
+sudo journalctl --vacuum-size=<JOURNAL_SIZE>
+
+# Size of the pacman package cache
+du -sh /var/cache/pacman/pkg
+
+# What paccache would remove, keeping N versions (dry run)
+paccache -dk<KEEP>
+
+; Dry run with the cheat above first.
+# Remove cached packages, keeping N versions
+sudo paccache -rk<KEEP>
+
+# What paccache would remove for uninstalled packages (dry run)
+paccache -duk0
+
+; Dry run with the cheat above first.
+# Remove all cached versions of uninstalled packages
+sudo paccache -ruk0
+
+# Size of user cache directories
+du -h -d1 ~/.cache 2>/dev/null | sort -h | tail -n <N>
+
+# Size of stored core dumps
+du -sh /var/lib/systemd/coredump
+
+# List stored core dumps
+coredumpctl list
+
+# Btrfs space usage (CachyOS default filesystem)
+sudo btrfs filesystem usage /

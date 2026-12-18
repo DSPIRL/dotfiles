@@ -65,6 +65,7 @@ tests/
 # On macOS, app installation is not required to manage these files.
 {{ if not .isMacOS }}
 .config/aerospace/
+.local/share/navi/cheats/**/*-macos.cheat
 .config/kanata/mac_config.kbd
 .config/kanata/start_kanata.sh
 .config/karabiner/
@@ -75,6 +76,7 @@ tests/
 # If this machine does not run Linux, ignore the following files.
 {{ if not .isLinux }}
 .local/bin/setup-brave-keepassxc
+.local/share/navi/cheats/**/*-linux.cheat
 .local/bin/setup-zen-keepassxc
 .config/.dmenurc
 .config/cava/

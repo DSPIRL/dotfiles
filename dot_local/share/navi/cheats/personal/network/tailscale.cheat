@@ -1,0 +1,276 @@
+% tailscale-common
+
+$ PEER: tailscale status --json | jq -r '.Peer[] | [(.DNSName | split(".")[0]), .TailscaleIPs[0], .OS, (if .Online then "online" else "offline" end)] | @tsv' --- --column 1 --delimiter '\t'
+$ ONLINE_PEER: tailscale status --json | jq -r '.Peer[] | select(.Online) | [(.DNSName | split(".")[0]), .TailscaleIPs[0], .OS] | @tsv' --- --column 1 --delimiter '\t'
+$ PEER_IP: tailscale status --json | jq -r '.Peer[] | [.TailscaleIPs[0], (.DNSName | split(".")[0]), .OS] | @tsv' --- --column 1 --delimiter '\t'
+$ EXIT_NODE: tailscale exit-node list 2>/dev/null | awk '$1 ~ /^100\./ {print $2"\t"$1"\t"$3"\t"$4}' --- --column 1 --delimiter '\t'
+$ FILE_TARGET: tailscale file cp --targets 2>/dev/null | awk -F'\t' '{print $2"\t"$1}' --- --column 1 --delimiter '\t'
+$ FILES: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort --- --multi
+$ BOOL: printf "true\nfalse"
+$ COUNT: printf "2\n5\n10"
+$ RECORD_TYPE: printf "A\nAAAA\nCNAME\nMX\nNS\nPTR\nSRV\nTXT"
+$ PORT: printf "3000\n5173\n8000\n8080"
+$ FUNNEL_PORT: printf "443\n8443\n10000"
+$ ACCOUNT: tailscale switch --list 2>/dev/null | tail -n +2 | awk '{print $1"\t"$2"\t"$3}' --- --column 1 --delimiter '\t'
+
+
+
+% tailscale, status, peers
+
+@ tailscale-common
+
+# Show this machine and its peers
+tailscale status
+
+# Show only peers with recent traffic
+tailscale status --active
+
+# List online peers as name and IP
+tailscale status --json | jq -r '.Peer[] | select(.Online) | [(.DNSName | split(".")[0]), .TailscaleIPs[0], .OS] | @tsv'
+
+# List offline peers with last seen time
+tailscale status --json | jq -r '.Peer[] | select(.Online | not) | [(.DNSName | split(".")[0]), .LastSeen] | @tsv'
+
+# Show the tailnet name and MagicDNS suffix
+tailscale status --json | jq -r '.CurrentTailnet.Name, .MagicDNSSuffix'
+
+# Show this machine's Tailscale IPv4 address
+tailscale ip -4
+
+# Show this machine's Tailscale IPv6 address
+tailscale ip -6
+
+# Show a peer's Tailscale IPv4 address
+tailscale ip -4 <PEER>
+
+# Show which machine and user own a Tailscale IP
+tailscale whois <PEER_IP>
+
+# Show this machine's identity
+tailscale whoami
+
+# Show current preferences
+tailscale get
+
+
+
+% tailscale, ping, netcheck, connectivity
+
+@ tailscale-common
+
+# Ping a peer and show whether the path is direct or DERP
+tailscale ping -c <COUNT> <ONLINE_PEER>
+
+# Ping a peer until a direct connection is established
+tailscale ping --until-direct <ONLINE_PEER>
+
+# Ping a peer through the WireGuard tunnel (TSMP)
+tailscale ping --tsmp -c <COUNT> <ONLINE_PEER>
+
+# Ping a peer with ICMP through the tunnel
+tailscale ping --icmp -c <COUNT> <ONLINE_PEER>
+
+# Check NAT type, UDP and DERP relay latency
+tailscale netcheck
+
+# Check network conditions as JSON
+tailscale netcheck --format json | jq
+
+# Open a TCP connection to a peer port over stdin/stdout
+tailscale nc <ONLINE_PEER> <PORT>
+
+
+
+% tailscale, dns, magicdns
+
+@ tailscale-common
+
+# Show MagicDNS and system DNS status
+tailscale dns status
+
+# Show full DNS status, including system resolvers
+tailscale dns status --all
+
+# Resolve a name through the Tailscale resolver
+tailscale dns query <NAME>
+
+# Resolve a record type through the Tailscale resolver
+tailscale dns query <NAME> <RECORD_TYPE>
+
+# Resolve a name against MagicDNS with dig
+dig @100.100.100.100 +short <NAME>
+
+
+
+% tailscale, exit node, vpn
+
+@ tailscale-common
+
+# List exit nodes on the tailnet
+tailscale exit-node list
+
+# List exit nodes in a country
+tailscale exit-node list --filter '<COUNTRY>'
+
+# Suggest the best exit node
+tailscale exit-node suggest
+
+# Route all traffic through an exit node
+tailscale set --exit-node=<EXIT_NODE>
+
+# Route traffic through an exit node but keep LAN access
+tailscale set --exit-node=<EXIT_NODE> --exit-node-allow-lan-access=true
+
+# Allow or block LAN access while using an exit node
+tailscale set --exit-node-allow-lan-access=<BOOL>
+
+# Stop using an exit node
+tailscale set --exit-node=
+
+# Show the exit node currently in use
+tailscale status --json | jq -r '.Peer[] | select(.ExitNode) | .DNSName'
+
+# Offer this machine as an exit node
+tailscale set --advertise-exit-node=<BOOL>
+
+
+
+% tailscale, serve, funnel, share
+
+@ tailscale-common
+
+; serve: tailnet only. funnel: public internet (ports 443, 8443, 10000).
+# Expose a local port on the tailnet over HTTPS in the background
+tailscale serve --bg <PORT>
+
+# Expose a local port on the tailnet in the foreground
+tailscale serve <PORT>
+
+# Expose a directory on the tailnet
+tailscale serve --bg '<DIR_PATH>'
+
+# Expose a local TCP port on the tailnet
+tailscale serve --bg --tcp <PORT> 'tcp://localhost:<PORT>'
+
+# Show serve config
+tailscale serve status
+
+# Turn off a background serve on HTTPS port 443
+tailscale serve --https=443 off
+
+# Reset all serve config
+tailscale serve reset
+
+# Expose a local port to the internet in the background
+tailscale funnel --bg --https=<FUNNEL_PORT> <PORT>
+
+# Expose a local port to the internet in the foreground
+tailscale funnel <PORT>
+
+# Show funnel config
+tailscale funnel status
+
+# Reset all funnel config
+tailscale funnel reset
+
+
+
+% tailscale, taildrop, file, ssh
+
+@ tailscale-common
+
+# List machines that can receive Taildrop files
+tailscale file cp --targets
+
+# Send files to a machine with Taildrop
+tailscale file cp <FILES> <FILE_TARGET>:
+
+# Send stdin as a named file with Taildrop
+<COMMAND> | tailscale file cp --name '<NAME>' - <FILE_TARGET>:
+
+# Move received Taildrop files into a directory
+tailscale file get --conflict=rename '<TARGET_DIR>'
+
+# Wait for a Taildrop file and receive it
+tailscale file get --wait --conflict=rename '<TARGET_DIR>'
+
+# SSH to a peer with Tailscale SSH
+tailscale ssh <ONLINE_PEER>
+
+# SSH to a peer as a user with Tailscale SSH
+tailscale ssh <USER>@<ONLINE_PEER>
+
+# Allow Tailscale SSH into this machine
+tailscale set --ssh=<BOOL>
+
+
+
+% tailscale, up, down, account, settings
+
+@ tailscale-common
+
+# Connect to the tailnet
+tailscale up
+
+# Connect to a self-hosted control server (Headscale)
+tailscale up --login-server '<URL>'
+
+# Disconnect from the tailnet
+tailscale down
+
+# List logged-in accounts
+tailscale switch --list
+
+# Switch to another account
+tailscale switch <ACCOUNT>
+
+# Log in to another account
+tailscale login
+
+# Log out and expire this node's key
+tailscale logout
+
+# Accept subnet routes from other machines
+tailscale set --accept-routes=<BOOL>
+
+# Use MagicDNS and tailnet DNS settings
+tailscale set --accept-dns=<BOOL>
+
+# Block all incoming connections from the tailnet
+tailscale set --shields-up=<BOOL>
+
+# Advertise subnet routes from this machine
+tailscale set --advertise-routes='<CIDRS>'
+
+# Change this machine's tailnet hostname
+tailscale set --hostname='<HOSTNAME>'
+
+
+
+% tailscale, debug, version, lock
+
+@ tailscale-common
+
+# Print a bug report ID to share with support
+tailscale bugreport
+
+# Print a bug report ID with diagnostics
+tailscale bugreport --diagnose
+
+# Watch tailscaled logs
+tailscale debug daemon-logs
+
+# Print the DERP relay map
+tailscale debug derp-map
+
+# Print current preferences as JSON
+tailscale debug prefs
+
+# Show Tailscale version
+tailscale version
+
+# Show tailnet lock status
+tailscale lock status
+
+# Show tailnet lock change log
+tailscale lock log

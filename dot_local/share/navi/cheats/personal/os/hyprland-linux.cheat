@@ -1,0 +1,442 @@
+% hyprland-common
+
+; This config is Lua (hyprland.lua): dispatch takes hl.dsp.* expressions, options are set through hyprctl repl, and runtime changes reset on reload.
+
+$ WINDOW_ADDRESS: hyprctl clients -j | jq -r '.[] | select(.mapped) | "\(.address)\t\(.class)\t\(.workspace.name)\t\(.title)"' --- --column 1 --delimiter '\t'
+$ WINDOW_CLASS: hyprctl clients -j | jq -r '.[] | select(.mapped) | .class' | sort -u
+$ MONITOR: hyprctl monitors all -j | jq -r '.[] | "\(.name)\t\(.width)x\(.height)@\(.refreshRate)\t\(.description)"' --- --column 1 --delimiter '\t'
+$ OTHER_MONITOR: hyprctl monitors all -j | jq -r '.[] | "\(.name)\t\(.description)"' --- --column 1 --delimiter '\t'
+$ MODE: hyprctl monitors all -j | jq -r --arg m '<MONITOR>' '.[] | select(.name == $m) | .availableModes[]' --- --map "sed 's/Hz$//'"
+$ SCALE: printf '1\n1.25\n1.5\n1.6\n2\n'
+$ WORKSPACE: hyprctl workspaces -j | jq -r 'sort_by(.id)[] | "\(.id)\t\(.name)\t\(.monitor)\t\(.windows) windows"' --- --column 1 --delimiter '\t'
+$ WORKSPACE_ID: seq 1 10
+$ INSTANCE: hyprctl instances -j | jq -r '.[] | "\(.instance)\t\(.pid)\t\(.wl_socket)"' --- --column 1 --delimiter '\t'
+$ CLIP_ID: cliphist list --- --column 1 --delimiter '\t'
+$ WALLPAPER: find "$HOME/.config/wallpapers" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' \) | sort
+$ DESKTOP_FEATURE: printf 'blur\nopacity\nshell-glass\nlow-effects\nmonitor-resolution\nnight-light\nkeep-awake\nquiet-notifications\n'
+$ TOGGLE_ACTION: printf 'toggle\nenable\ndisable\nstatus\n'
+$ QS_TARGET: printf 'bar\nnotifications\ncontrol\n'
+
+
+
+% hyprland, hyprctl, info
+
+@ hyprland-common
+
+# Hyprland version
+hyprctl version
+
+# System info for a bug report
+hyprctl systeminfo
+
+# List monitors, including disabled ones
+hyprctl monitors all
+
+# List workspaces
+hyprctl workspaces
+
+# Show the active workspace
+hyprctl activeworkspace
+
+# List windows
+hyprctl clients
+
+# Show the active window
+hyprctl activewindow
+
+# List input devices (keyboards, mice, tablets)
+hyprctl devices
+
+# List layer surfaces (bar, notifications, launchers)
+hyprctl layers
+
+# List key bindings
+hyprctl binds
+
+# Show the current value of a config option
+hyprctl getoption <OPTION>
+
+# Show a config option through the Lua API (dotted name)
+hyprctl repl 'return hl.get_config("<OPTION>")'
+
+# List running Hyprland instances
+hyprctl instances
+
+# Run a command against another Hyprland instance
+hyprctl -i <INSTANCE> <COMMAND>
+
+
+
+% hyprland, hyprctl, json, jq
+
+@ hyprland-common
+
+# List windows as workspace, class and title
+hyprctl clients -j | jq -r '.[] | select(.mapped) | "\(.workspace.name)\t\(.class)\t\(.title)"' | sort -V
+
+# List distinct window classes
+hyprctl clients -j | jq -r '.[] | select(.mapped) | .class' | sort -u
+
+# Count windows per class
+hyprctl clients -j | jq -r '.[] | select(.mapped) | .class' | sort | uniq -c | sort -rn
+
+# Show a window's PID
+hyprctl clients -j | jq -r --arg a '<WINDOW_ADDRESS>' '.[] | select(.address == $a) | .pid'
+
+# Show the active window's class, title and PID
+hyprctl activewindow -j | jq -r '"\(.class)\t\(.title)\t\(.pid)"'
+
+# Show the focused monitor's name
+hyprctl monitors -j | jq -r '.[] | select(.focused) | .name'
+
+# List monitors with mode, position and scale
+hyprctl monitors all -j | jq -r '.[] | "\(.name)\t\(.width)x\(.height)@\(.refreshRate)\t\(.x),\(.y)\tscale \(.scale)\tdisabled \(.disabled)\t\(.description)"'
+
+# List a monitor's available modes
+hyprctl monitors all -j | jq -r --arg m '<MONITOR>' '.[] | select(.name == $m) | .availableModes[]'
+
+# List workspaces with their monitor and window count
+hyprctl workspaces -j | jq -r 'sort_by(.id)[] | "\(.id)\t\(.name)\t\(.monitor)\t\(.windows)"'
+
+# List windows on a workspace
+hyprctl clients -j | jq -r --argjson w '<WORKSPACE>' '.[] | select(.workspace.id == $w) | "\(.address)\t\(.class)\t\(.title)"'
+
+# List floating windows
+hyprctl clients -j | jq -r '.[] | select(.floating) | "\(.address)\t\(.class)\t\(.title)"'
+
+# List XWayland windows
+hyprctl clients -j | jq -r '.[] | select(.xwayland) | "\(.class)\t\(.title)"'
+
+# List keyboard layouts in use
+hyprctl devices -j | jq -r '.keyboards[] | "\(.name)\t\(.active_keymap)"'
+
+# List layer surface namespaces
+hyprctl layers -j | jq -r '.. | objects | select(has("namespace")) | .namespace' | sort -u
+
+# Find bindings that run a command
+hyprctl binds -j | jq -r '.[] | select(.arg | test("<PATTERN>"; "i")) | "\(.modmask)\t\(.key)\t\(.arg)"'
+
+
+
+% hyprland, config, reload, lua
+
+@ hyprland-common
+
+# Reload the config
+hyprctl reload
+
+# Show config errors
+hyprctl configerrors
+
+# Reload the config and show any errors
+hyprctl reload && sleep 1 && hyprctl configerrors
+
+# Set a config option at runtime (until reload)
+hyprctl repl 'hl.config({ <SECTION> = { <KEY> = <VALUE> } })'
+
+# Set outer gaps at runtime
+hyprctl repl 'hl.config({ general = { gaps_out = <PIXELS> } })'
+
+# Toggle animations at runtime
+hyprctl repl 'hl.config({ animations = { enabled = <TRUE_OR_FALSE> } })'
+
+# Run a Lua expression in the running config
+hyprctl repl '<LUA>'
+
+# Change a desktop effect or preference (blur, opacity, night light, ...)
+~/.config/hypr/scripts/desktop-settings.sh <DESKTOP_FEATURE> <TOGGLE_ACTION>
+
+# Show all desktop preferences
+~/.config/hypr/scripts/desktop-settings.sh status
+
+# Re-apply effect preferences without a full reload
+hyprctl repl 'require("config.effects").apply(); return "effects-applied"'
+
+# Switch keyboard layout on all keyboards
+hyprctl switchxkblayout all next
+
+# Set the cursor theme and size
+hyprctl setcursor '<THEME>' <SIZE>
+
+$ TRUE_OR_FALSE: printf 'false\ntrue\n'
+$ SECTION: printf 'general\ndecoration\nanimations\ninput\nmisc\ndwindle\nmaster\ncursor\n'
+
+
+
+% hyprland, dispatch, window, workspace
+
+@ hyprland-common
+
+# Switch to a workspace
+hyprctl dispatch 'hl.dsp.focus({ workspace = <WORKSPACE_ID> })'
+
+# Move the active window to a workspace and follow it
+hyprctl dispatch 'hl.dsp.window.move({ workspace = <WORKSPACE_ID> })'
+
+# Move the active window to a workspace without following
+hyprctl dispatch 'hl.dsp.window.move({ workspace = <WORKSPACE_ID>, follow = false })'
+
+# Move a window to a workspace without following
+hyprctl dispatch "hl.dsp.window.move({ workspace = <WORKSPACE_ID>, follow = false, window = \"address:<WINDOW_ADDRESS>\" })"
+
+# Focus a window
+hyprctl dispatch "hl.dsp.focus({ window = \"address:<WINDOW_ADDRESS>\" })"
+
+# Focus a window by class
+hyprctl dispatch "hl.dsp.focus({ window = \"class:<WINDOW_CLASS>\" })"
+
+# Toggle floating on the active window
+hyprctl dispatch 'hl.dsp.window.float({ action = "toggle" })'
+
+# Toggle fullscreen on the active window
+hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen" })'
+
+# Center the active floating window
+hyprctl dispatch 'hl.dsp.window.center()'
+
+# Toggle the dropdown terminal workspace
+hyprctl dispatch 'hl.dsp.workspace.toggle_special("dropdown")'
+
+# Launch a command from Hyprland (detached, Hyprland's environment)
+hyprctl dispatch 'hl.dsp.exec_cmd("<COMMAND>")'
+
+# Close the active window
+hyprctl dispatch 'hl.dsp.window.close()'
+
+# Kill the active window's process
+kill "$(hyprctl activewindow -j | jq -r '.pid')"
+
+# Kill a window by clicking it
+hyprctl kill
+
+# Exit Hyprland (log out)
+hyprctl repl 'hl.dispatch(hl.dsp.exit())'
+
+
+
+% hyprland, monitor, display, output
+
+@ hyprland-common
+
+; config.monitors re-applies its layout on hotplug and reload, which overrides these changes.
+
+# Set a monitor's mode, position and scale
+hyprctl repl 'hl.monitor({ output = "<MONITOR>", mode = "<MODE>", position = "<POSITION>", scale = <SCALE> })'
+
+# Set a monitor's scale
+hyprctl repl 'hl.monitor({ output = "<MONITOR>", scale = <SCALE> })'
+
+# Mirror a monitor onto another
+hyprctl repl 'hl.monitor({ output = "<MONITOR>", mirror = "<OTHER_MONITOR>" })'
+
+# Disable a monitor
+hyprctl repl 'hl.monitor({ output = "<MONITOR>", disabled = true })'
+
+# Enable a monitor
+hyprctl repl 'hl.monitor({ output = "<MONITOR>", disabled = false })'
+
+# Re-apply the configured monitor layout
+hyprctl repl 'require("config.monitors").apply()'
+
+# Describe monitors and their matched layout profile
+hyprctl repl 'return require("config.monitors").describe()'
+
+# Toggle the big monitor between wide and compact mode
+~/.config/hypr/scripts/desktop-settings.sh monitor-resolution toggle
+
+# Turn all displays off
+hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
+
+# Turn all displays on
+hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
+
+# Create a headless output (fake hotplug)
+hyprctl output create headless
+
+# Remove a headless output (fake unplug)
+hyprctl output remove <MONITOR>
+
+# Open the graphical display layout editor
+nwg-displays
+
+$ POSITION: printf 'auto\n0x0\nauto-right\nauto-left\nauto-up\nauto-down\n'
+
+
+
+% hyprland, screenshot, color
+
+@ hyprland-common
+
+# Screenshot a region to the clipboard and ~/Pictures
+hyprshot -m region
+
+# Screenshot a window
+hyprshot -m window
+
+# Screenshot a monitor
+hyprshot -m output -m <MONITOR>
+
+# Screenshot the focused monitor
+hyprshot -m output -m active
+
+# Screenshot a region to the clipboard only
+hyprshot -m region --clipboard-only
+
+# Screenshot a region to a file
+grim -g "$(slurp)" '<OUTPUT_FILE>'
+
+# Screenshot a monitor to a file
+grim -o <MONITOR> '<OUTPUT_FILE>'
+
+# Screenshot the active window to a file
+grim -g "$(hyprctl activewindow -j | jq -r '"\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"')" '<OUTPUT_FILE>'
+
+# Edit the last screenshot
+spectacle --edit-existing /tmp/hyprshot/latest.png
+
+# Pick a screen color and copy it
+hyprpicker -a
+
+
+
+% hyprland, clipboard, cliphist
+
+@ hyprland-common
+
+# List clipboard history
+cliphist list
+
+# Copy a history entry back to the clipboard
+echo '<CLIP_ID>' | cliphist decode | wl-copy
+
+# Print a history entry
+echo '<CLIP_ID>' | cliphist decode
+
+# Delete a history entry
+echo '<CLIP_ID>' | cliphist delete
+
+# Delete history entries matching text
+cliphist delete-query '<TEXT>'
+
+# Wipe clipboard history
+cliphist wipe
+
+# Print the current clipboard
+wl-paste
+
+# Copy a file to the clipboard
+wl-copy < '<FILE>'
+
+# Restart clipboard history watchers
+pkill -x wl-paste; hyprctl dispatch 'hl.dsp.exec_cmd("wl-paste --type text --watch cliphist store")'; hyprctl dispatch 'hl.dsp.exec_cmd("wl-paste --type image --watch cliphist store")'
+
+
+
+% hyprland, lock, idle, session
+
+@ hyprland-common
+
+# Lock the screen
+loginctl lock-session
+
+# Lock the screen with hyprlock directly
+pidof hyprlock || hyprlock
+
+# Restart hypridle
+pkill -x hypridle; hyprctl dispatch 'hl.dsp.exec_cmd("hypridle")'
+
+# Check whether hypridle is running
+pgrep -a -x hypridle
+
+# Show active systemd inhibitors
+systemd-inhibit --list
+
+# Suspend after checking lock-before-sleep is in place
+~/.config/hypr/scripts/session-action.sh suspend
+
+
+
+% hyprland, quickshell, bar, notifications
+
+@ hyprland-common
+
+# Restart Quickshell (bar, controls, notifications)
+~/.config/hypr/scripts/quickshell-reload.sh
+
+# Toggle a Quickshell panel
+qs ipc call <QS_TARGET> toggle
+
+# List Quickshell IPC targets
+qs ipc show
+
+# Check Quickshell dependencies and files
+~/.config/hypr/scripts/quickshell-healthcheck.sh
+
+# Toggle quiet notifications
+~/.config/hypr/scripts/desktop-settings.sh quiet-notifications toggle
+
+# Send a test notification
+notify-send '<TITLE>' '<BODY>'
+
+
+
+% hyprland, wallpaper, wallust, theme
+
+@ hyprland-common
+
+# Open the wallpaper picker
+walli-gui
+
+# Open Waypaper
+waypaper
+
+# Restore the last Waypaper wallpaper
+waypaper --restore
+
+# Set a wallpaper with awww
+awww img '<WALLPAPER>'
+
+# Set a wallpaper and regenerate theme colors
+awww img '<WALLPAPER>' && ~/.local/scripts/wallust-refresh '<WALLPAPER>'
+
+# Show the current wallpaper per output
+awww query
+
+# Regenerate theme colors from an image
+~/.local/scripts/wallust-refresh '<WALLPAPER>'
+
+# Toggle light and dark theme
+~/.config/hypr/scripts/toggle-breeze-theme.sh
+
+
+
+% hyprland, log, crash, debug
+
+@ hyprland-common
+
+# Show the current session's log
+less "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
+
+# Follow the current session's log
+tail -f "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
+
+# Follow the log through hyprctl
+hyprctl rollinglog -f
+
+# Show errors and warnings in the current log
+grep -iE 'err|warn' "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
+
+# Show an instance's log
+less "$XDG_RUNTIME_DIR/hypr/<INSTANCE>/hyprland.log"
+
+# List logs from sessions since boot, newest first
+ls -lt "$XDG_RUNTIME_DIR"/hypr/*/hyprland.log
+
+# List crash reports, newest first
+ls -lt "${XDG_CACHE_HOME:-$HOME/.cache}"/hyprland/hyprlandCrashReport*.txt
+
+# Show the newest crash report
+less "$(ls -t "${XDG_CACHE_HOME:-$HOME/.cache}"/hyprland/hyprlandCrashReport*.txt | head -1)"
+
+# List Hyprland core dumps
+coredumpctl list Hyprland

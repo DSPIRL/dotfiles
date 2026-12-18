@@ -1,0 +1,87 @@
+% lan-linux-common
+
+$ INTERFACE: { ip route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}'; ip -br link | awk '$1!="lo"{print $1}'; } | awk '!seen[$0]++'
+$ SUBNET: ip -o -4 route show scope link | awk '$1 ~ /\//{print $1 "\t" $3}' --- --column 1 --delimiter '\t' --header "SUBNET  INTERFACE"
+$ IP: ip neigh show | awk '$5 ~ /:/{print $1 "\t" $5 "\t" $3}' --- --column 1 --delimiter '\t' --header "IP  MAC  DEV"
+$ MAC: ip neigh show | awk '$5 ~ /:/{print $5 "\t" $1}' --- --column 1 --delimiter '\t' --header "MAC  IP"
+$ OUI_FILE: ls /usr/share/arp-scan/ieee-oui.txt /usr/share/ieee-data/oui.txt 2>/dev/null | head -1
+
+
+
+% lan, linux, arp, neighbors
+
+@ lan-linux-common
+
+# Show the ARP / neighbor table (IPv4 and IPv6)
+ip neigh show
+
+# Show only IPv4 or only IPv6 neighbors
+ip -<IP_VERSION> neigh show
+
+# Look up the MAC address for an IP
+ip neigh show <IP>
+
+# Find which IP a MAC address has
+ip neigh show | grep -i '<MAC>'
+
+# Delete one neighbor entry
+sudo ip neigh del <IP> dev <INTERFACE>
+
+# Flush the neighbor cache on an interface
+sudo ip neigh flush dev <INTERFACE>
+
+# Find MAC addresses answering for more than one IP (proxy ARP or spoofing)
+ip -4 neigh show | awk '$5 ~ /:/{print $5}' | sort | uniq -d | while read -r m; do ip -4 neigh show | grep -F "$m"; done
+
+# Show this machine's MAC addresses
+ip -br link
+
+$ IP_VERSION: printf "4\n6"
+
+
+
+% lan, linux, mac, vendor, oui
+
+@ lan-linux-common
+
+; MAC vendor database comes with arp-scan (Arch: arp-scan, Debian: arp-scan / ieee-data).
+
+# Look up the vendor of a MAC address
+m='<MAC>'; o=$(printf '%s' "$m" | awk -F'[:-]' 'NF>=6{printf "%02s%02s%02s\n",$1,$2,$3; next}{gsub(/\./,""); print substr($0,1,6)}' | tr 'a-f ' 'A-F0'); case "$o" in ?[26AE]*) echo "$m: private/randomized MAC";; *) v=$(grep -i "^$o" '<OUI_FILE>' | cut -f2-); echo "$m: ${v:-unknown}";; esac
+
+# Show vendors for everything in the neighbor table
+ip -4 neigh show | awk '$5 ~ /:/{print $1, $5}' | while read -r ip m; do o=$(printf '%s' "$m" | awk -F: '{printf "%02s%02s%02s\n",$1,$2,$3}' | tr 'a-f ' 'A-F0'); case "$o" in ?[26AE]*) v='private/randomized MAC';; *) v=$(grep -i "^$o" '<OUI_FILE>' | cut -f2-);; esac; printf '%-16s %-18s %s\n' "$ip" "$m" "${v:-unknown}"; done
+
+
+
+% lan, linux, scan, discovery, devices
+
+@ lan-linux-common
+
+; Only scan networks you own or are allowed to scan.
+
+# List devices on the local network via ARP (most complete, needs sudo)
+sudo arp-scan --localnet -I <INTERFACE>
+
+# List devices on the local network with nmap (sudo gives MACs and vendors)
+sudo nmap -sn <SUBNET>
+
+# Ping-sweep the local network (fast, no sudo; misses devices that ignore ping)
+fping -a -q -g -r 1 -t 200 <SUBNET> 2>/dev/null
+
+# Ping-sweep, then show the neighbor table it filled in
+fping -q -g -r 1 -t 200 <SUBNET> 2>/dev/null; ip -4 neigh show | grep -v FAILED
+
+# Check whether an IP is already in use (duplicate replies mean an IP conflict)
+sudo arping -D -c 3 -I <INTERFACE> <TARGET_IP>
+
+# Find devices with a specific vendor on the network
+sudo arp-scan --localnet -I <INTERFACE> | grep -i '<VENDOR>'
+
+# Show the router (default gateway) IP and MAC
+gw=$(ip route show default | awk '{print $3; exit}'); echo "$gw $(ip neigh show "$gw" | awk '{print $5}')"
+
+# Wake a device with Wake-on-LAN
+python3 -c "import socket,sys;m=bytes.fromhex(sys.argv[1].replace(':','').replace('-',''));s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1);s.sendto(b'\xff'*6+m*16,('255.255.255.255',9))" '<MAC>'
+
+$ VENDOR: printf "Apple\nGoogle\nAmazon\nSonos\nRaspberry\nEspressif\nUbiquiti\nSynology"

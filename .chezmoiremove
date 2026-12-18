@@ -2,3 +2,5 @@
 .local/scripts/fzf-path-widget
 .config/hypr/scripts/waypaper.sh
 .config/quickshell/default/components/control/ControlShadow.qml
+.local/share/navi/cheats/personal/os/osx.cheat
+.local/share/navi/cheats/personal/misc/systemctl.cheat

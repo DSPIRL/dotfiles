@@ -1,0 +1,159 @@
+% tokens-common
+
+$ CERT_FILE: find . -maxdepth 1 -name '*.pem' ! -name '*-key.pem' | sed 's|^\./||' | sort
+$ KEY_FILE: find . -maxdepth 1 -name '*-key.pem' | sed 's|^\./||' | sort
+$ P12_FILE: find . -maxdepth 1 -name '*.p12' | sed 's|^\./||' | sort
+$ PORT: printf "8443\n3000\n5173\n8000\n8080"
+$ PREFIX: printf "PREFIX\tCOMMENT\nsk\tsecret key\npk\tpublishable key\nsk_live\tsecret key, production\nsk_test\tsecret key, test\napi\tgeneric\ntok\tgeneric token" --- --column 1 --headers 1 --delimiter '\t'
+$ LENGTH: printf "32\n40\n48\n24"
+$ ALGO: printf "SHA1\nSHA256\nSHA512"
+
+
+
+% mkcert, tls, cert, https, ca
+
+@ tokens-common
+
+# Show the mkcert CA root directory
+mkcert -CAROOT
+
+# List the mkcert CA files
+ls -l "$(mkcert -CAROOT)"
+
+; Changes the system trust store (and Firefox/Java if present); may ask for a password.
+# Install the mkcert local CA into the trust stores
+mkcert -install
+
+; Changes the system trust store.
+# Uninstall the mkcert local CA from the trust stores
+mkcert -uninstall
+
+# Create a cert for localhost, 127.0.0.1 and ::1
+mkcert -cert-file localhost.pem -key-file localhost-key.pem localhost 127.0.0.1 ::1
+
+# Create a cert for hosts
+mkcert -cert-file <NAME>.pem -key-file <NAME>-key.pem <HOSTS>
+
+# Create a cert for a custom domain and its wildcard
+mkcert -cert-file <DOMAIN>.pem -key-file <DOMAIN>-key.pem '<DOMAIN>' '*.<DOMAIN>'
+
+# Create an ECDSA cert for hosts
+mkcert -ecdsa -cert-file <NAME>.pem -key-file <NAME>-key.pem <HOSTS>
+
+; Password is "changeit".
+# Create a PKCS#12 (.p12) bundle for hosts
+mkcert -pkcs12 -p12-file <NAME>.p12 <HOSTS>
+
+# Show SANs and expiry of a mkcert PKCS#12 bundle (legacy encryption)
+openssl pkcs12 -legacy -in <P12_FILE> -passin pass:changeit -nokeys -clcerts | openssl x509 -noout -ext subjectAltName -enddate
+
+# Create a client authentication cert
+mkcert -client -cert-file <NAME>-client.pem -key-file <NAME>-client-key.pem '<NAME>'
+
+# Show a cert's subject, SANs and expiry
+openssl x509 -in <CERT_FILE> -noout -subject -ext subjectAltName -enddate
+
+# Print absolute cert and key paths for a dev server config
+printf 'cert: %s\nkey:  %s\n' "$PWD/<CERT_FILE>" "$PWD/<KEY_FILE>"
+
+# Serve the current directory over HTTPS (python3, no deps)
+python3 -c 'import sys,ssl,http.server as h; s=h.ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),h.SimpleHTTPRequestHandler); c=ssl.create_default_context(ssl.Purpose.CLIENT_AUTH); c.load_cert_chain(sys.argv[2],sys.argv[3]); s.socket=c.wrap_socket(s.socket,server_side=True); print("https://localhost:"+sys.argv[1]); s.serve_forever()' <PORT> <CERT_FILE> <KEY_FILE>
+
+# Test TLS server with openssl s_server
+openssl s_server -accept <PORT> -cert <CERT_FILE> -key <KEY_FILE> -www
+
+# Serve the current directory over HTTPS (http-server via npx)
+npx http-server -S -C <CERT_FILE> -K <KEY_FILE> -p <PORT>
+
+# Run a uvicorn app over HTTPS
+uvicorn <APP> --port <PORT> --ssl-certfile <CERT_FILE> --ssl-keyfile <KEY_FILE>
+
+# Run a Flask app over HTTPS
+flask run --port <PORT> --cert <CERT_FILE> --key <KEY_FILE>
+
+# Run Next.js dev over HTTPS with a mkcert cert
+npx next dev -p <PORT> --experimental-https --experimental-https-cert <CERT_FILE> --experimental-https-key <KEY_FILE>
+
+# Curl a local HTTPS server trusting the mkcert CA (no install needed)
+curl -sS --cacert "$(mkcert -CAROOT)/rootCA.pem" 'https://localhost:<PORT>/'
+
+# Run a Node command trusting the mkcert CA
+NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem" <COMMAND>
+
+
+
+% jwt, token, decode, verify
+
+@ tokens-common
+
+# Decode a JWT header and payload (openssl)
+printf '%s' '<JWT>' | cut -d. -f1,2 | tr '.' '\n' | while read -r p; do s=$(printf '%s' "$p" | tr '_-' '/+'); while [ $(( ${#s} % 4 )) -ne 0 ]; do s="$s="; done; printf '%s' "$s" | openssl base64 -d -A; echo; done
+
+# Decode a JWT header and payload (jq)
+printf '%s' '<JWT>' | jq -R 'split(".")[0:2][] | gsub("-";"+") | gsub("_";"/") | . + "=" * ((4 - length % 4) % 4) | @base64d | fromjson'
+
+# Decode a JWT payload from the clipboard (jq)
+{ pbpaste 2>/dev/null || wl-paste 2>/dev/null || xclip -o -selection clipboard; } | tr -d ' \n' | jq -R 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | . + "=" * ((4 - length % 4) % 4) | @base64d | fromjson'
+
+# Show JWT iat, nbf and exp as local dates with seconds left
+printf '%s' '<JWT>' | jq -rR 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | . + "=" * ((4 - length % 4) % 4) | @base64d | fromjson | {iat, nbf, exp} | to_entries[] | select(.value) | "\(.key): \(.value | strflocaltime("%Y-%m-%d %H:%M:%S %Z"))  (\(.value - now | floor)s from now)"'
+
+# Verify a JWT HS256 signature with a secret
+t='<JWT>'; sig=$(printf '%s' "${t%.*}" | openssl dgst -sha256 -hmac '<JWT_SECRET>' -binary | openssl base64 -A | tr '+/' '-_' | tr -d '='); [ "$sig" = "${t##*.}" ] && echo VALID || echo INVALID
+
+# Create an HS256 JWT from a JSON payload and secret
+b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }; h=$(printf '%s' '{"alg":"HS256","typ":"JWT"}' | b64u); p=$(printf '%s' '<PAYLOAD_JSON>' | jq -cj . | b64u); s=$(printf '%s' "$h.$p" | openssl dgst -sha256 -hmac '<JWT_SECRET>' -binary | b64u); echo "$h.$p.$s"
+
+# Create an HS256 JWT that expires in N seconds
+b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }; h=$(printf '%s' '{"alg":"HS256","typ":"JWT"}' | b64u); p=$(printf '%s' '<PAYLOAD_JSON>' | jq -cj --argjson ttl <TTL_SECONDS> '. + {iat: (now | floor), exp: ((now | floor) + $ttl)}' | b64u); s=$(printf '%s' "$h.$p" | openssl dgst -sha256 -hmac '<JWT_SECRET>' -binary | b64u); echo "$h.$p.$s"
+
+
+
+% totp, otp, 2fa, mfa
+
+@ tokens-common
+
+# Current TOTP code from a base32 secret (oathtool)
+oathtool --totp -b '<BASE32_SECRET>'
+
+# Current TOTP code with algorithm and digits (oathtool)
+oathtool --totp=<ALGO> -d <DIGITS> -b '<BASE32_SECRET>'
+
+# Current TOTP code from a base32 secret (python3, no deps)
+python3 -c 'import sys,hmac,hashlib,base64,struct,time; s=sys.argv[1].upper().replace(" ","").rstrip("="); k=base64.b32decode(s+"="*(-len(s)%8)); h=hmac.new(k,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest(); o=h[-1]&15; print("%06d" % ((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%10**6))' '<BASE32_SECRET>'
+
+# TOTP code at a Unix time with N digits (python3, no deps)
+python3 -c 'import sys,hmac,hashlib,base64,struct; s=sys.argv[1].upper().replace(" ","").rstrip("="); d=int(sys.argv[3]); k=base64.b32decode(s+"="*(-len(s)%8)); h=hmac.new(k,struct.pack(">Q",int(sys.argv[2])//30),hashlib.sha1).digest(); o=h[-1]&15; print(str((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%10**d).zfill(d))' '<BASE32_SECRET>' <UNIX_TIME> <DIGITS>
+
+# Seconds remaining in the current 30s TOTP window
+echo $(( 30 - $(date +%s) % 30 ))
+
+# Decode an otpauth:// URI into its fields
+python3 -c 'import sys,urllib.parse as u; x=u.urlparse(sys.argv[1]); print("type:", x.netloc); print("label:", u.unquote(x.path.lstrip("/"))); [print(k+":", v) for k,v in u.parse_qsl(x.query)]' '<OTPAUTH_URI>'
+
+# Current TOTP code from an otpauth:// URI (python3, no deps)
+python3 -c 'import sys,hmac,hashlib,base64,struct,time,urllib.parse as u; q=dict(u.parse_qsl(u.urlparse(sys.argv[1]).query)); s=q["secret"].upper().rstrip("="); d=int(q.get("digits",6)); k=base64.b32decode(s+"="*(-len(s)%8)); h=hmac.new(k,struct.pack(">Q",int(time.time())//int(q.get("period",30))),q.get("algorithm","SHA1").lower()).digest(); o=h[-1]&15; print(str((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%10**d).zfill(d))' '<OTPAUTH_URI>'
+
+# Generate a new random base32 TOTP secret (160-bit)
+python3 -c 'import base64,os; print(base64.b32encode(os.urandom(20)).decode())'
+
+
+
+% uuid, api-key, random, token
+
+@ tokens-common
+
+# Generate a lowercase UUID (v4)
+uuidgen | tr 'A-F' 'a-f'
+
+# Generate several lowercase UUIDs
+for i in $(seq <COUNT>); do uuidgen | tr 'A-F' 'a-f'; done
+
+# Random API key as prefix_ + base62
+printf '%s_%s\n' '<PREFIX>' "$(openssl rand -base64 $(( <LENGTH> * 2 )) | tr -dc 'A-Za-z0-9' | head -c <LENGTH>)"
+
+# Random API key as prefix_ + hex
+printf '%s_%s\n' '<PREFIX>' "$(openssl rand -hex $(( <LENGTH> / 2 )))"
+
+# Random API key as prefix_ + base64url (no padding)
+printf '%s_%s\n' '<PREFIX>' "$(openssl rand -base64 $(( <LENGTH> * 3 / 4 + 3 )) | tr -d '\n=' | tr '+/' '-_' | head -c <LENGTH>)"

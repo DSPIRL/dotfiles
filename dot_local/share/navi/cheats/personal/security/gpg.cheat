@@ -73,7 +73,7 @@ gpg --quick-set-expire <SECRET_KEY> <EXPIRY> '*'
 # Edit a key interactively (trust, keytocard, primary uid, etc.)
 gpg --edit-key <SECRET_KEY>
 
-$ USER_ID: echo "$(id -F) <$(git config user.email)>"
+$ USER_ID: echo "$(id -F 2>/dev/null || getent passwd "$USER" | cut -d: -f5 | cut -d, -f1) <$(git config user.email)>"
 
 
 
@@ -118,7 +118,7 @@ gpg --quick-set-expire <SECRET_KEY> <EXPIRY> '*'
 # Move a subkey to a YubiKey/smartcard (in the prompt: key N, keytocard, save)
 gpg --edit-key <SECRET_KEY>
 
-$ USER_ID: echo "$(id -F) <$(git config user.email)>"
+$ USER_ID: echo "$(id -F 2>/dev/null || getent passwd "$USER" | cut -d: -f5 | cut -d, -f1) <$(git config user.email)>"
 $ ENCRYPT_ALGO: printf "ALGO\tCOMMENT\nky768_cv25519\tML-KEM-768 + X25519 (post-quantum, GnuPG 2.5+)\ncv25519\tCurve25519 (classic, works everywhere)\nky1024_cv448\tML-KEM-1024 + X448 (post-quantum, GnuPG 2.5+)" --- --column 1 --headers 1 --delimiter '\t'
 $ BACKUP_DIR: echo "$HOME/gpg-backup"
 
@@ -146,7 +146,7 @@ gpg --list-packets <INPUT_FILE> | grep 'pubkey enc'
 # List the public key algorithms this gpg supports
 gpg --version | grep -A1 '^Pubkey'
 
-$ USER_ID: echo "$(id -F) <$(git config user.email)>"
+$ USER_ID: echo "$(id -F 2>/dev/null || getent passwd "$USER" | cut -d: -f5 | cut -d, -f1) <$(git config user.email)>"
 $ PQ_ALGO: printf "ALGO\tCOMMENT\nky768_cv25519\tML-KEM-768 + X25519 (recommended)\nky1024_cv448\tML-KEM-1024 + X448\nky768_bp256\tML-KEM-768 + Brainpool P-256\nky1024_bp384\tML-KEM-1024 + Brainpool P-384\nky768_nistp256\tML-KEM-768 + NIST P-256\nky1024_nistp384\tML-KEM-1024 + NIST P-384" --- --column 1 --headers 1 --delimiter '\t'
 
 
@@ -234,8 +234,8 @@ gpg --import-ownertrust < <INPUT_FILE>
 # Export the authentication subkey as an SSH public key
 gpg --export-ssh-key <SECRET_KEY>
 
-# Copy the public key to the clipboard (macOS)
-gpg --armor --export <PUBLIC_KEY> | pbcopy
+# Copy the public key to the clipboard
+gpg --armor --export <PUBLIC_KEY> | { pbcopy 2>/dev/null || wl-copy 2>/dev/null || xclip -selection clipboard; }
 
 # Delete a public key
 gpg --delete-keys <PUBLIC_KEY>
@@ -262,8 +262,8 @@ echo <AUTH_KEYGRIP> >> ~/.gnupg/sshcontrol
 export SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket)
 gpg-connect-agent updatestartuptty /bye >/dev/null
 
-# Switch this shell back to the macOS SSH agent
-export SSH_AUTH_SOCK=$(launchctl getenv SSH_AUTH_SOCK)
+# Switch this shell back to the regular SSH agent
+export SSH_AUTH_SOCK="$(launchctl getenv SSH_AUTH_SOCK 2>/dev/null || ls "$XDG_RUNTIME_DIR"/ssh-agent.socket "$XDG_RUNTIME_DIR"/gcr/ssh "$XDG_RUNTIME_DIR"/keyring/ssh 2>/dev/null | head -1)"
 
 # List keys gpg-agent offers to SSH
 SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket) ssh-add -l

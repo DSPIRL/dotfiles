@@ -1,27 +1,59 @@
-% network
+% network-common
 
-# Kill a process running on a given port
-lsof -i :<port> \
-   | awk '{l=$2} END {print l}' \
-   | xargs kill
+$ LISTEN_PORT: lsof +c 0 -nP -iTCP -sTCP:LISTEN | awk 'NR>1{n=split($9,a,":"); print a[n] "\t" $1 "\t" $2}' | sort -un --- --column 1 --delimiter '\t' --header "PORT  PROCESS  PID"
+$ PROCESS: lsof +c 0 -nP -i | awk 'NR>1{print $1}' | sort -u
+$ PORT: printf "443\n80\n22\n3000\n5432\n8080"
+
+
+
+% network, ports, listening
+
+@ network-common
+
+# Show listening TCP ports with process names
+lsof +c 0 -nP -iTCP -sTCP:LISTEN
+
+# Show listening UDP ports with process names
+lsof +c 0 -nP -iUDP
+
+# Show what process is using a port
+lsof +c 0 -nP -i :<LISTEN_PORT>
+
+# Kill the process listening on a port
+lsof -t -nP -iTCP:<LISTEN_PORT> -sTCP:LISTEN | xargs kill
+
+# Force-kill the process listening on a port
+lsof -t -nP -iTCP:<LISTEN_PORT> -sTCP:LISTEN | xargs kill -9
+
+# Show ports a process is listening on or connected to
+lsof +c 0 -nP -a -i -c '<PROCESS>'
+
+
+
+% network, connections
+
+@ network-common
 
 # List IP addresses connected on a given port
-netstat -tn 2>/dev/null \
-   | grep :<port> \
-   | awk '{print $5}' \
-   | cut -d: -f1 \
-   | sort \
-   | uniq -c \
-   | sort -nr \
-   | head
+lsof -nP -iTCP:<PORT> -sTCP:ESTABLISHED | awk 'NR>1{split($9,a,"->"); r=a[2]; sub(/:[0-9]+$/,"",r); gsub(/[][]/,"",r); print r}' | sort | uniq -c | sort -nr | head
 
-# Find primary, local IP address
-ifconfig \
-  | grep -Eo 'inet (addr:)?([0-9]*\.){3}[0-9]*' \
-  | grep -Eo '([0-9]*\.){3}[0-9]*' \
-  | grep -v '127.0.0.1' \
-  | tail -n1
+# Count established connections per process
+lsof +c 0 -nP -iTCP -sTCP:ESTABLISHED | awk 'NR>1{print $1}' | sort | uniq -c | sort -nr
+
+# Count established connections per remote IP
+lsof -nP -iTCP -sTCP:ESTABLISHED | awk 'NR>1{split($9,a,"->"); r=a[2]; sub(/:[0-9]+$/,"",r); gsub(/[][]/,"",r); print r}' | sort | uniq -c | sort -nr | head -20
 
 
-# Find external, public IP address
-dig +short myip.opendns.com @resolver1.opendns.com
+
+% network, ip, address, public-ip
+
+@ network-common
+
+# Find external, public IPv4 address
+curl -4 -fsS https://cloudflare.com/cdn-cgi/trace | awk -F= '$1=="ip"{print $2}'
+
+# Find external, public IPv6 address
+curl -6 -fsS https://cloudflare.com/cdn-cgi/trace | awk -F= '$1=="ip"{print $2}'
+
+# Find external, public IP address via DNS (wrong if your network intercepts DNS)
+dig +short TXT o-o.myaddr.l.google.com @ns1.google.com | tr -d '"' | head -1

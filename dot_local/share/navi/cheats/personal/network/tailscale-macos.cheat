@@ -1,0 +1,23 @@
+% tailscale, macos, app
+
+; /usr/local/bin/tailscale wraps /Applications/Tailscale.app/Contents/MacOS/Tailscale
+# Run the CLI bundled in the Tailscale app
+/Applications/Tailscale.app/Contents/MacOS/Tailscale <ARGS>
+
+# Open the Tailscale app
+open -a Tailscale
+
+# Quit the Tailscale app
+osascript -e 'quit app "Tailscale"'
+
+# Stream Tailscale logs from the unified log
+log stream --style compact --predicate 'process BEGINSWITH "io.tailscale" OR process == "Tailscale"'
+
+# Show Tailscale logs from the last N minutes
+log show --last <MINUTES>m --style compact --predicate 'process BEGINSWITH "io.tailscale" OR process == "Tailscale"'
+
+# Show the Tailscale system extension status (standalone app)
+tailscale configure sysext status
+
+# Show Tailscale app version
+mdls -raw -name kMDItemVersion /Applications/Tailscale.app

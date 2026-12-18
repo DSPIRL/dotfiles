@@ -1,0 +1,140 @@
+% resources-common
+
+$ DIR: printf '.\n%s\n/\n' "$HOME"; find . -maxdepth 2 -type d ! -path '*/.git*' ! -name '.' | sort
+$ FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
+$ MOUNT: df -h | tail -n +2 | awk '{print $NF}' | sort -u
+$ SIZE: printf "100M\n500M\n1G\n5G"
+$ FD_SIZE: printf "100m\n500m\n1g\n5g"
+$ DAYS: printf "30\n90\n180\n365"
+$ N: printf "10\n20\n50"
+$ PID: printf 'PID\tCOMMAND\n'; ps -Ao pid=,comm= | sed -E 's/^ *([0-9]+) +/\1\t/' --- --column 1 --headers 1 --delimiter '\t'
+$ PROCESS_NAME: ps -Ao comm= | sed 's|.*/||' | sort -u
+$ SIGNAL: printf "TERM\nINT\nHUP\nKILL\nSTOP\nCONT"
+
+
+
+% disk, du, space, size, storage
+
+@ resources-common
+
+# Free space on all mounted filesystems
+df -h
+
+# Free space on the filesystem holding a directory
+df -h <DIR>
+
+# Biggest directories one level down (same filesystem)
+du -xh -d1 <DIR> 2>/dev/null | sort -h | tail -n <N>
+
+# Size of each entry in a directory, including hidden ones
+find <DIR> -mindepth 1 -maxdepth 1 -exec du -sh {} + 2>/dev/null | sort -h
+
+# Total size of a directory
+du -sh <DIR>
+
+# Biggest files under a directory (same filesystem)
+find <DIR> -xdev -type f -size +<SIZE> -exec du -h {} + 2>/dev/null | sort -h
+
+# Biggest files under a directory with fd
+fd -H -t f --size +<FD_SIZE> . <DIR> -X du -h | sort -h
+
+# Disk usage tree (dust)
+dust -x -d 2 <DIR>
+
+# Interactive disk usage browser (ncdu)
+ncdu -x <DIR>
+
+# Large files not modified in N days (cleanup candidates, dry run)
+find <DIR> -xdev -type f -size +<SIZE> -mtime +<DAYS> -exec du -h {} + 2>/dev/null | sort -h
+
+; Run the dry run above first.
+# Delete large files not modified in N days
+find <DIR> -xdev -type f -size +<SIZE> -mtime +<DAYS> -print -delete
+
+# Files modified in the last N minutes (what is filling the disk)
+find <DIR> -xdev -type f -mmin -<MINUTES> -exec du -h {} + 2>/dev/null | sort -h
+
+$ MINUTES: printf "10\n60\n240"
+
+
+
+% lsof, fuser, open files, busy, unmount
+
+@ resources-common
+
+# Processes holding a file open
+lsof <FILE>
+
+# Processes with files open under a directory (recursive, slow on big trees)
+lsof +D <DIR>
+
+# Processes with files open on a mounted filesystem (blocks unmount)
+lsof <MOUNT>
+
+# Files a process has open
+lsof -p <PID>
+
+# Number of files a process has open
+lsof -p <PID> | tail -n +2 | wc -l
+
+# Network connections of a process
+lsof -a -i -n -P -p <PID>
+
+# Working directory of a process
+lsof -a -p <PID> -d cwd -Fn | sed -n 's/^n//p'
+
+# Processes with the most open files
+lsof -n -P 2>/dev/null | awk 'NR>1{print $2, $1}' | sort | uniq -c | sort -nr | head -n <N>
+
+# Deleted files still held open (space not freed)
+lsof -n -P +L1 2>/dev/null
+
+# Open file limit of this shell (soft, hard)
+echo "soft $(ulimit -Sn) hard $(ulimit -Hn)"
+
+
+
+% process, ps, pid, kill, cpu, memory
+
+@ resources-common
+
+# Full command line of a process
+ps -ww -o command= -p <PID>
+
+# Parent, start time, CPU time and user of a process
+ps -o pid,ppid,user,lstart,time,command -p <PID>
+
+# Child processes of a PID
+pgrep -P <PID>
+
+# PIDs matching a pattern in the full command line
+pgrep -f '<PATTERN>'
+
+# Preview which processes a pattern matches (dry run for pkill -f)
+ps -ww -o pid,command -p "$(pgrep -d, -f '<PATTERN>')"
+
+; Preview with the cheat above first.
+# Kill processes matching a pattern in the full command line
+pkill -<SIGNAL> -f '<PATTERN>'
+
+# PIDs of processes with an exact name (dry run for killall)
+pgrep -x '<PROCESS_NAME>'
+
+; Preview with the cheat above first.
+# Kill all processes with an exact name
+killall -<SIGNAL> '<PROCESS_NAME>'
+
+# Send a signal to a process
+kill -<SIGNAL> <PID>
+
+# Check whether a PID is still alive
+kill -0 <PID> && echo alive || echo gone
+
+# Load averages and uptime
+uptime
+
+# Interactive process viewer (btop)
+btop
+
+# Interactive process viewer (htop)
+htop

@@ -1,0 +1,129 @@
+% launchd-macos-common
+
+; In zsh, `log` is a builtin; call /usr/bin/log.
+
+$ GUI_LABEL: launchctl list --- --column 3 --headers 1 --delimiter '\t' --preview 'launchctl print gui/$(id -u)/{3}'
+$ SYSTEM_LABEL: launchctl print system | sed -n '/^[[:space:]]services = {/,/^[[:space:]]}/p' | awk 'NF==3{print $3}' | sort
+$ AGENT_PLIST: find ~/Library/LaunchAgents /Library/LaunchAgents -name '*.plist' 2>/dev/null
+$ DAEMON_PLIST: find /Library/LaunchDaemons -name '*.plist' 2>/dev/null
+$ PROCESS: ps -axco comm= | grep -v '^(' | sort -u
+$ SUBSYSTEM: printf "com.apple.bluetooth\ncom.apple.network\ncom.apple.wifi\ncom.apple.xpc.launchd\ncom.apple.securityd\ncom.apple.TCC\ncom.apple.coreaudio\ncom.apple.powerd"
+$ MINUTES: printf "5\n15\n30\n60\n240"
+$ LEVEL: printf "default\ninfo\ndebug"
+$ START: date -v-1H '+%Y-%m-%d %H:%M:%S'
+$ END: date '+%Y-%m-%d %H:%M:%S'
+$ CRASH_REPORT: ls -t ~/Library/Logs/DiagnosticReports
+
+
+
+% launchd, launchctl, macos, service, agent, daemon
+
+@ launchd-macos-common
+
+# List user agents (PID, last exit status, label)
+launchctl list
+
+# List running user agents
+launchctl list | awk -F'\t' 'NR>1 && $1!="-"'
+
+# List user agents that exited with an error
+launchctl list | awk -F'\t' 'NR>1 && $2!="0" && $2!="-"'
+
+# Show details of a user agent
+launchctl print gui/$(id -u)/<GUI_LABEL>
+
+# Show details of a system daemon
+launchctl print system/<SYSTEM_LABEL>
+
+# List system daemons
+launchctl print system | sed -n '/^[[:space:]]services = {/,/^[[:space:]]}/p'
+
+# Find the plist file of a user agent
+launchctl print gui/$(id -u)/<GUI_LABEL> | sed -n -E 's/^[[:space:]]+path = //p' | head -1
+
+# Find the plist file of a system daemon
+launchctl print system/<SYSTEM_LABEL> | sed -n -E 's/^[[:space:]]+path = //p' | head -1
+
+# List LaunchAgent and LaunchDaemon plist directories
+ls -l ~/Library/LaunchAgents /Library/LaunchAgents /Library/LaunchDaemons
+
+# Show the contents of an agent plist
+plutil -p <AGENT_PLIST>
+
+# Restart a user agent (kill and start again)
+launchctl kickstart -k gui/$(id -u)/<GUI_LABEL>
+
+# Restart a system daemon (kill and start again)
+sudo launchctl kickstart -k system/<SYSTEM_LABEL>
+
+# Load a user agent plist
+launchctl bootstrap gui/$(id -u) <AGENT_PLIST>
+
+# Unload a user agent
+launchctl bootout gui/$(id -u)/<GUI_LABEL>
+
+# Load a system daemon plist
+sudo launchctl bootstrap system <DAEMON_PLIST>
+
+# Unload a system daemon
+sudo launchctl bootout system/<SYSTEM_LABEL>
+
+# Enable a user agent
+launchctl enable gui/$(id -u)/<GUI_LABEL>
+
+# Disable a user agent
+launchctl disable gui/$(id -u)/<GUI_LABEL>
+
+# List disabled and enabled overrides for user agents
+launchctl print-disabled gui/$(id -u)
+
+
+
+% log, logs, macos, unified log, console
+
+@ launchd-macos-common
+
+# Show logs of a process from the last N minutes
+/usr/bin/log show --last <MINUTES>m --style compact --predicate 'process == "<PROCESS>"'
+
+# Show logs of a subsystem from the last N minutes
+/usr/bin/log show --last <MINUTES>m --style compact --predicate 'subsystem == "<SUBSYSTEM>"'
+
+# Show errors and faults from the last N minutes
+/usr/bin/log show --last <MINUTES>m --style compact --predicate 'messageType == error OR messageType == fault'
+
+# Show errors of a process from the last N minutes
+/usr/bin/log show --last <MINUTES>m --style compact --predicate 'process == "<PROCESS>" AND messageType == error'
+
+# Search log messages for text from the last N minutes
+/usr/bin/log show --last <MINUTES>m --style compact --info --predicate 'eventMessage CONTAINS[c] "<TEXT>"'
+
+# Show logs between two times
+/usr/bin/log show --style compact --start '<START>' --end '<END>'
+
+# Show logs of a process since boot
+/usr/bin/log show --last boot --style compact --predicate 'process == "<PROCESS>"'
+
+# Follow logs of a process live
+/usr/bin/log stream --style compact --predicate 'process == "<PROCESS>"'
+
+# Follow logs of a subsystem live at a level
+/usr/bin/log stream --style compact --level <LEVEL> --predicate 'subsystem == "<SUBSYSTEM>"'
+
+# Follow errors and faults live
+/usr/bin/log stream --style compact --predicate 'messageType == error OR messageType == fault'
+
+# List recent crash reports
+ls -lt ~/Library/Logs/DiagnosticReports | head -20
+
+# View a crash report
+less ~/Library/Logs/DiagnosticReports/<CRASH_REPORT>
+
+# List recent system crash and panic reports
+ls -lt /Library/Logs/DiagnosticReports | head -20
+
+# Show recent sleep and wake events
+pmset -g log | grep -E '^[0-9-]+ [0-9:]+ [+-][0-9]+ (Sleep|Wake|DarkWake) ' | tail -30
+
+# Show what is preventing sleep
+pmset -g assertions

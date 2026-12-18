@@ -1,0 +1,318 @@
+% chezmoi-common
+
+; Paths are relative to ~; the cheats prefix them with ~/.
+
+$ FILE: chezmoi managed --include=files | sort
+$ FILES: chezmoi managed --include=files | sort --- --multi
+$ CHANGED: chezmoi status | cut -c4- | sort -u
+$ CHANGED_MULTI: chezmoi status | cut -c4- | sort -u --- --multi
+$ SOURCE_FILE: cd "$(chezmoi source-path)" && git ls-files | grep -v '^\.git' | sort
+$ DATA_KEY: printf "machineType\nisPersonalMachine\nisMacOS\nisLinux\nisWSL\nisCachyOS\nhasHyprland\nhasFish\nuseKeePassXC"
+$ INCLUDE: printf "files\ntemplates\nencrypted\nscripts\nexternals\nsymlinks\ndirs\nremove"
+
+
+
+% chezmoi, dotfiles, diff, status, sync
+
+@ chezmoi-common
+
+# Show what apply would change
+chezmoi status
+
+# Show the full diff apply would make
+chezmoi diff
+
+# Diff a changed file
+chezmoi diff ~/<CHANGED>
+
+# Diff a managed file
+chezmoi diff ~/<FILE>
+
+# Apply only changed files
+chezmoi apply -v ~/<CHANGED_MULTI>
+
+# Apply a single managed file
+chezmoi apply -v ~/<FILE>
+
+# Apply everything
+chezmoi apply -v
+
+# Dry-run apply, showing what it would do
+chezmoi apply --dry-run --verbose
+
+# Check that target files match the source state (exit 0 when in sync)
+chezmoi verify
+
+# Check a single file is in sync
+chezmoi verify ~/<FILE>
+
+# Show the rendered content a managed file would get
+chezmoi cat ~/<FILE>
+
+
+
+% chezmoi, dotfiles, edit, add, re-add, forget
+
+@ chezmoi-common
+
+# Edit a managed file's source
+chezmoi edit ~/<FILE>
+
+# Edit a managed file's source and apply on save
+chezmoi edit --apply ~/<FILE>
+
+# Edit a managed file and apply every time it is saved
+chezmoi edit --watch ~/<FILE>
+
+; re-add skips templates: edit those with chezmoi edit instead.
+# Re-add a deployed file after editing it in place
+chezmoi re-add ~/<CHANGED>
+
+# Re-add every changed deployed file
+chezmoi re-add
+
+# Start managing a file or directory
+chezmoi add ~/<PATH>
+
+# Start managing a file as a template
+chezmoi add --template ~/<PATH>
+
+# Stop managing a file (leaves the deployed copy)
+chezmoi forget ~/<FILE>
+
+# Stop managing several files
+chezmoi forget ~/<FILES>
+
+
+
+% chezmoi, dotfiles, managed, ignored, unmanaged, source-path
+
+@ chezmoi-common
+
+# List managed files
+chezmoi managed --include=files
+
+# List managed entries of a type
+chezmoi managed --include=<INCLUDE>
+
+# List managed paths under a directory
+chezmoi managed ~/<DIR>
+
+# List paths ignored on this machine
+chezmoi ignored
+
+# Check whether a path is ignored on this machine
+chezmoi ignored | grep -x '<TARGET_PATH>' && echo IGNORED || echo 'not ignored'
+
+# Show the rendered .chezmoiignore for this machine
+chezmoi execute-template < "$(chezmoi source-path)/.chezmoiignore"
+
+# Show which .chezmoiignore lines mention a path
+chezmoi execute-template < "$(chezmoi source-path)/.chezmoiignore" | grep -n '<TARGET_PATH>'
+
+# List unmanaged files in a directory
+chezmoi unmanaged ~/<DIR>
+
+# Show the source file for a managed file
+chezmoi source-path ~/<FILE>
+
+# Show the target path for a source file
+chezmoi target-path "$(chezmoi source-path)/<SOURCE_FILE>"
+
+$ DIR: chezmoi managed --include=dirs | sort
+$ TARGET_PATH: chezmoi ignored | sort
+
+
+
+% chezmoi, dotfiles, template, data, config
+
+@ chezmoi-common
+
+# Show all template data
+chezmoi data
+
+# Show this machine's policy and detected facts
+chezmoi data --format json | jq '{machineType, isPersonalMachine, isMacOS, isLinux, isWSL, isCachyOS, hasHyprland, hasFish, useKeePassXC}'
+
+# Read one template data value
+chezmoi data --format json | jq '.<DATA_KEY>'
+
+# Evaluate a template expression
+chezmoi execute-template '<TEMPLATE>'
+
+# Render a managed template file without applying it
+chezmoi cat ~/<FILE>
+
+# Render a source template file
+chezmoi execute-template < "$(chezmoi source-path)/<SOURCE_FILE>"
+
+# Render .chezmoi.toml.tmpl without writing the config
+chezmoi execute-template --init < "$(chezmoi source-path)/.chezmoi.toml.tmpl"
+
+# Show the generated chezmoi config
+chezmoi cat-config
+
+# Edit the generated chezmoi config
+chezmoi edit-config
+
+$ TEMPLATE: printf "{{ .chezmoi.os }}\n{{ .chezmoi.hostname }}\n{{ .machineType }}\n{{ .isPersonalMachine }}\n{{ if .isMacOS }}mac{{ else }}not mac{{ end }}"
+
+
+
+% chezmoi, dotfiles, init, setup, machine
+
+@ chezmoi-common
+
+# Set up a new machine and apply
+chezmoi init --apply '<REPO_URL>'
+
+# Set up a new machine without applying (review first)
+chezmoi init '<REPO_URL>'
+
+# Regenerate the config after changing .chezmoi.toml.tmpl or installed software
+chezmoi init
+
+# Regenerate the config and apply
+chezmoi init --apply
+
+# Change machine type (personal/work), re-asking init prompts
+chezmoi init --prompt
+
+# Set machine type without prompting
+chezmoi init --promptChoice machineType=<MACHINE_TYPE>
+
+$ MACHINE_TYPE: printf "personal\nwork"
+$ REPO_URL: chezmoi git -- remote get-url origin
+
+
+
+% chezmoi, dotfiles, git, update, merge, cd
+
+@ chezmoi-common
+
+# Open a shell in the source directory
+chezmoi cd
+
+# Show source repo status
+chezmoi git status
+
+# Show source repo diff
+chezmoi git diff
+
+# Commit all source changes
+chezmoi git -- add -A && chezmoi git -- commit -m '<MESSAGE>'
+
+# Push source changes
+chezmoi git push
+
+# Pull source changes without applying
+chezmoi git pull
+
+# Pull and apply
+chezmoi update -v
+
+# Show what update would change, without applying
+chezmoi git pull && chezmoi diff
+
+# Three-way merge a file that differs from the source
+chezmoi merge ~/<CHANGED>
+
+# Three-way merge every changed file
+chezmoi merge-all
+
+
+
+% chezmoi, dotfiles, age, encrypt, decrypt, secrets
+
+@ chezmoi-common
+
+# Add a file encrypted with age
+chezmoi add --encrypt ~/<PATH>
+
+# List encrypted managed files
+chezmoi managed --include=encrypted
+
+# Edit an encrypted file (decrypts and re-encrypts)
+chezmoi edit ~/<FILE>
+
+# Show the decrypted content of an encrypted managed file
+chezmoi cat ~/<FILE>
+
+# Decrypt a source file to stdout
+chezmoi decrypt "$(chezmoi source-path)/<SOURCE_FILE>"
+
+# Encrypt a file to stdout with the configured recipient
+chezmoi encrypt <LOCAL_FILE>
+
+# Encrypt a file with a passphrase
+chezmoi age encrypt --passphrase --output <LOCAL_FILE>.age <LOCAL_FILE>
+
+# Decrypt a passphrase-encrypted file
+chezmoi age decrypt --passphrase --output <OUTPUT_FILE> <LOCAL_FILE>
+
+# Re-encrypt a file after changing keys
+chezmoi forget ~/<FILE> && chezmoi add --encrypt ~/<FILE>
+
+# Generate a new age key
+chezmoi age-keygen --output '<KEY_FILE>'
+
+$ LOCAL_FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
+$ KEY_FILE: echo "$HOME/.config/chezmoi/key.txt"
+
+
+
+% chezmoi, dotfiles, externals, scripts, run_onchange, state
+
+@ chezmoi-common
+
+# List externals
+chezmoi managed --include=externals
+
+# Apply and re-download all externals
+chezmoi apply -v --refresh-externals
+
+# Re-download a single external
+chezmoi apply -v --refresh-externals ~/<EXTERNAL>
+
+# Show the rendered .chezmoiexternal.toml
+chezmoi execute-template < "$(chezmoi source-path)/.chezmoiexternal.toml"
+
+# List managed scripts
+chezmoi managed --include=scripts
+
+# List scripts that have run, with the time they ran
+chezmoi state get-bucket --bucket=scriptState | jq -r '.[] | "\(.runAt)\t\(.name)"' | sort
+
+# Apply without running scripts
+chezmoi apply -v --exclude=scripts
+
+; The next apply re-runs every run_onchange_ script.
+# Reset run_onchange script state
+chezmoi state delete-bucket --bucket=entryState
+
+; The next apply re-runs every run_once_ script.
+# Reset run_once script state
+chezmoi state delete-bucket --bucket=scriptState
+
+$ EXTERNAL: chezmoi managed --include=externals | sort
+
+
+
+% chezmoi, dotfiles, doctor, troubleshoot
+
+@ chezmoi-common
+
+# Check chezmoi setup and tools
+chezmoi doctor
+
+# Show only doctor warnings and errors
+chezmoi doctor | grep -vE '^(ok|info) '
+
+# Show chezmoi's persistent state
+chezmoi state dump
+
+# Show the source directory path
+chezmoi source-path
+
+# Show chezmoi version
+chezmoi --version

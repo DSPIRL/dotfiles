@@ -1,0 +1,26 @@
+% media-macos-common
+
+$ VIDEO: find . -maxdepth 1 -type f | sed 's|^\./||' | grep -iE '\.(mp4|mkv|mov|webm|avi|m4v|ts|flv|wmv|mpg|mpeg)$' | sort
+$ BITRATE: printf "6M\n4M\n8M\n12M\n2M"
+$ QUALITY: printf "65\n55\n75\n85" --- --header 'Constant quality 1-100 (Apple Silicon)'
+
+
+
+% media, ffmpeg, videotoolbox, hardware, encode
+
+@ media-macos-common
+
+# VideoToolbox H.264 encode (bitrate)
+ffmpeg -hide_banner -i <VIDEO> -c:v h264_videotoolbox -b:v <BITRATE> -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# VideoToolbox HEVC encode (bitrate)
+ffmpeg -hide_banner -i <VIDEO> -c:v hevc_videotoolbox -b:v <BITRATE> -tag:v hvc1 -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# VideoToolbox HEVC encode (constant quality)
+ffmpeg -hide_banner -i <VIDEO> -c:v hevc_videotoolbox -q:v <QUALITY> -tag:v hvc1 -c:a aac -b:a 128k -movflags +faststart <OUTPUT_FILE>
+
+# VideoToolbox ProRes 422 encode (for editing)
+ffmpeg -hide_banner -i <VIDEO> -c:v prores_videotoolbox -profile:v standard -c:a pcm_s16le <OUTPUT_FILE>.mov
+
+# List hardware encoders available to ffmpeg
+ffmpeg -hide_banner -encoders | grep -i videotoolbox

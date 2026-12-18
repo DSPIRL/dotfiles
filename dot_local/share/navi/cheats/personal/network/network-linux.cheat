@@ -1,0 +1,67 @@
+% network-linux-common
+
+$ LISTEN_PORT: ss -Htlnp | awk '{n=split($4,a,":"); p=$6; sub(/^users:\(\("/,"",p); sub(/".*/,"",p); print a[n] "\t" p}' | sort -un --- --column 1 --delimiter '\t' --header "PORT  PROCESS"
+$ INTERFACE: ip -br link | awk '$1!="lo"{print $1}'
+
+
+
+% network, linux, ports, connections, ss
+
+@ network-linux-common
+
+# Show listening TCP ports with process names
+sudo ss -tlnp
+
+# Show listening UDP ports with process names
+sudo ss -ulnp
+
+# Show what process is using a port
+sudo ss -tulnp 'sport = :<LISTEN_PORT>'
+
+# Kill the process listening on a TCP port
+sudo fuser -k <LISTEN_PORT>/tcp
+
+# Show all TCP connections and their states
+ss -tan
+
+# Count TCP connections by state
+ss -Htan | awk '{print $1}' | sort | uniq -c | sort -nr
+
+# Show established connections with process names
+sudo ss -tnp state established
+
+# Show socket summary statistics
+ss -s
+
+# Show TCP internals (RTT, congestion window, retransmits) per connection
+ss -tin state established
+
+
+
+% network, linux, bandwidth, usage
+
+@ network-linux-common
+
+# Live bandwidth per process (nethogs)
+sudo nethogs <INTERFACE>
+
+# Live bandwidth per connection (iftop)
+sudo iftop -i <INTERFACE> -nNP
+
+# Live bandwidth per process and connection (bandwhich)
+sudo bandwhich -i <INTERFACE>
+
+# Interface byte and packet counters
+ip -s link show <INTERFACE>
+
+
+
+% network, linux, ip, address
+
+@ network-linux-common
+
+# Find primary, local IP address (interface of the default route)
+ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}'
+
+# List IP addresses on every interface
+ip -br addr

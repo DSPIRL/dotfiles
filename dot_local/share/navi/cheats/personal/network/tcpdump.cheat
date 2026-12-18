@@ -1,0 +1,116 @@
+% tcpdump-common
+
+; tcpdump needs sudo. -nn = no DNS/port names, -l = line-buffered, -s 0 = whole packets.
+; Open .pcap files in Wireshark, or read them back with tcpdump -r.
+
+$ INTERFACE: { route -n get default 2>/dev/null | awk '/interface/{print $2}'; ip route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}'; echo any; tcpdump -D 2>/dev/null | sed -E 's/^[0-9]+\.//; s/ .*//'; } | awk 'NF && !seen[$0]++'
+$ HOST: printf "%s\n1.1.1.1\n" "$({ route -n get default 2>/dev/null | awk '/gateway/{print $2}'; ip route show default 2>/dev/null | awk '{print $3; exit}'; } | head -1)"
+$ PORT: printf "443\n80\n53\n22\n25\n5353"
+$ PCAP_FILE: ls -t *.pcap *.pcapng 2>/dev/null || echo capture.pcap
+
+
+
+% tcpdump, capture, filter
+
+@ tcpdump-common
+
+# Capture traffic to or from a host
+sudo tcpdump -i <INTERFACE> -nn -l host <HOST>
+
+# Capture traffic on a port
+sudo tcpdump -i <INTERFACE> -nn -l port <PORT>
+
+# Capture traffic to a host on a port
+sudo tcpdump -i <INTERFACE> -nn -l host <HOST> and port <PORT>
+
+# Capture everything except SSH (when connected over SSH)
+sudo tcpdump -i <INTERFACE> -nn -l not port 22
+
+# Capture traffic for a subnet
+sudo tcpdump -i <INTERFACE> -nn -l net <SUBNET>
+
+# Capture a fixed number of packets
+sudo tcpdump -i <INTERFACE> -nn -c <COUNT> host <HOST>
+
+# Show packet contents as hex and ASCII
+sudo tcpdump -i <INTERFACE> -nn -X -s 0 host <HOST> and port <PORT>
+
+# Show packet contents as ASCII only (plain HTTP etc.)
+sudo tcpdump -i <INTERFACE> -nn -A -s 0 host <HOST> and port <PORT>
+
+# Show link-layer (MAC) addresses
+sudo tcpdump -i <INTERFACE> -nn -e host <HOST>
+
+$ SUBNET: printf "192.168.0.0/16\n10.0.0.0/8\n172.16.0.0/12\n100.64.0.0/10"
+$ COUNT: printf "100\n1000\n20"
+
+
+
+% tcpdump, troubleshoot, dns, tls, tcp
+
+@ tcpdump-common
+
+# Watch DNS queries and answers (plain DNS and DNS-over-TLS)
+sudo tcpdump -i <INTERFACE> -nn -l 'port 53 or port 853'
+
+# Watch new TCP connection attempts (SYN only)
+sudo tcpdump -i <INTERFACE> -nn -l 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0'
+
+# Watch connection resets (RST: refused or killed connections)
+sudo tcpdump -i <INTERFACE> -nn -l 'tcp[tcpflags] & tcp-rst != 0'
+
+# Watch TLS handshakes on 443
+sudo tcpdump -i <INTERFACE> -nn -l 'tcp port 443 and (tcp[((tcp[12:1] & 0xf0) >> 2):1] = 0x16)'
+
+# Watch plain-HTTP GET requests
+sudo tcpdump -i <INTERFACE> -nn -l -A -s 0 'tcp port 80 and tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x47455420'
+
+# Watch QUIC / HTTP/3 traffic
+sudo tcpdump -i <INTERFACE> -nn -l 'udp port 443'
+
+# Watch ICMP (ping, unreachable, fragmentation needed)
+sudo tcpdump -i <INTERFACE> -nn -l 'icmp or icmp6'
+
+# Watch only ICMP unreachable messages (blocked ports, MTU problems)
+sudo tcpdump -i <INTERFACE> -nn -l 'icmp[icmptype] == icmp-unreach'
+
+# Watch large packets (MTU problems)
+sudo tcpdump -i <INTERFACE> -nn -l 'greater 1400'
+
+# Watch DHCP
+sudo tcpdump -i <INTERFACE> -nn -l -v 'udp port 67 or udp port 68'
+
+# Watch ARP
+sudo tcpdump -i <INTERFACE> -nn -l -e arp
+
+# Watch mDNS / Bonjour
+sudo tcpdump -i <INTERFACE> -nn -l 'udp port 5353'
+
+# Watch IPv6 only
+sudo tcpdump -i <INTERFACE> -nn -l ip6
+
+
+
+% tcpdump, pcap, file, wireshark
+
+@ tcpdump-common
+
+# Write a capture to a file for Wireshark
+sudo tcpdump -i <INTERFACE> -nn -s 0 -w <PCAP_FILE> host <HOST>
+
+# Write a capture, printing a packet count as it goes
+sudo tcpdump -i <INTERFACE> -nn -s 0 -w <PCAP_FILE> --print host <HOST>
+
+# Rotating capture: new file every 100 MB, keep 10
+sudo tcpdump -i <INTERFACE> -nn -s 0 -C 100 -W 10 -w <PCAP_FILE> host <HOST>
+
+# Read a capture file
+tcpdump -nn -r <PCAP_FILE>
+
+# Read a capture file with a filter
+tcpdump -nn -r <PCAP_FILE> '<FILTER>'
+
+# Count packets per source IP in a capture file
+tcpdump -nn -r <PCAP_FILE> ip 2>/dev/null | awk '{split($3,a,"."); print a[1]"."a[2]"."a[3]"."a[4]}' | sort | uniq -c | sort -nr | head
+
+$ FILTER: printf "port 53\ntcp[tcpflags] & tcp-rst != 0\nicmp\nhost 1.1.1.1"

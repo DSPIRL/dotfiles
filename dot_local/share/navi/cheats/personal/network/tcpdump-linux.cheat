@@ -1,0 +1,14 @@
+% tcpdump, linux, wireshark
+
+; tcpdump has no per-process filter on Linux; find the process's ports with ss -tnp, then filter on those.
+
+$ PCAP_FILE: ls -t *.pcap *.pcapng *.btsnoop 2>/dev/null
+
+# Open a capture in Wireshark
+wireshark <PCAP_FILE> &
+
+# Summarize a capture with tshark (conversations by IP)
+tshark -r <PCAP_FILE> -q -z conv,ip
+
+# Capture without sudo by allowing your user (Arch: add yourself to the wireshark group)
+sudo usermod -aG wireshark "$USER"

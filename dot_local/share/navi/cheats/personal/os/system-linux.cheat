@@ -1,0 +1,32 @@
+% linux, system
+
+# Copy <file_or_dir> to <target_path> without extended attributes
+cp -R --no-preserve=xattr <file_or_dir> <target_path>
+
+# Remove all extended attributes from a file
+for a in $(getfattr --absolute-names -d -m - <file_or_dir> 2>/dev/null | awk -F= '/=/{print $1}'); do setfattr -x "$a" <file_or_dir>; done
+
+# Lock the session
+loginctl lock-session
+
+# Unmount and power off a USB drive
+udisksctl unmount -b <partition> && udisksctl power-off -b <partition>
+
+# Show disks and partitions
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
+
+# Show partition info (filesystem, UUID, label)
+lsblk -f <partition> && sudo blkid <partition>
+
+# Show detailed info for a disk or partition
+udisksctl info -b <partition>
+
+# Show disk usage of mounted filesystems
+df -hT -x tmpfs -x devtmpfs
+
+# Set wallpaper (waypaper)
+waypaper --wallpaper <image_path>
+
+$ file_or_dir: ls
+$ image_path: find $HOME -maxdepth 3 -name "*.jpg" -o -name "*.jpeg" -o -name "*.png"
+$ partition: lsblk -rpno NAME,SIZE,TYPE,MOUNTPOINTS | awk '$3=="part"||$3=="disk"{print $1 "\t" $2 "\t" $4}' --- --column 1 --delimiter '\t' --header "DEVICE  SIZE  MOUNT"

@@ -1,24 +1,279 @@
-% compression
+% compression-common
+
+; macOS tar is bsdtar, Linux tar is GNU tar. Both auto-detect compression on extract and list.
+
+$ FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
+$ PATHS: find . -mindepth 1 -maxdepth 1 ! -name '.DS_Store' | sed 's|^\./||' | sort --- --multi
+$ DIR: find . -maxdepth 2 -type d ! -path '*/.git*' | sed 's|^\./||' | sort
+$ ARCHIVE: find . -maxdepth 1 -type f \( -name '*.tar*' -o -name '*.tgz' -o -name '*.tbz2' -o -name '*.txz' -o -name '*.zip' -o -name '*.7z' -o -name '*.rar' -o -name '*.iso' \) | sed 's|^\./||' | sort
+$ TAR_ARCHIVE: find . -maxdepth 1 -type f \( -name '*.tar' -o -name '*.tar.*' -o -name '*.tgz' -o -name '*.tbz2' -o -name '*.txz' \) | sed 's|^\./||' | sort
+$ TAR_MEMBERS: tar -tf <TAR_ARCHIVE> --- --multi
+$ ZIP_ARCHIVE: find . -maxdepth 1 -type f -name '*.zip' | sed 's|^\./||' | sort
+$ ZIP_MEMBERS: unzip -Z1 <ZIP_ARCHIVE> --- --multi
+$ SEVEN_ZIP_ARCHIVE: find . -maxdepth 1 -type f \( -name '*.7z' -o -name '*.7z.001' -o -name '*.zip' -o -name '*.rar' \) | sed 's|^\./||' | sort
+$ RAR_ARCHIVE: find . -maxdepth 1 -type f -name '*.rar' | sed 's|^\./||' | sort
+$ GZ_FILE: find . -maxdepth 1 -type f \( -name '*.gz' -o -name '*.tgz' \) | sed 's|^\./||' | sort
+$ XZ_FILE: find . -maxdepth 1 -type f \( -name '*.xz' -o -name '*.txz' \) | sed 's|^\./||' | sort
+$ ZST_FILE: find . -maxdepth 1 -type f -name '*.zst' | sed 's|^\./||' | sort
+$ PARTS_PREFIX: find . -maxdepth 1 -type f -name '*.part.aa' | sed 's|^\./||; s|aa$||' | sort
+$ TAR_EXT: printf "EXT\tFORMAT\ntar.zst\tzstd\ntar.gz\tgzip\ntar.xz\txz\ntar.bz2\tbzip2\ntar\tuncompressed" --- --column 1 --headers 1 --delimiter '\t'
+$ ZSTD_LEVEL: printf "LEVEL\tNOTE\n3\tdefault, fast\n9\tbalanced\n19\tsmallest without --ultra\n1\tfastest" --- --column 1 --headers 1 --delimiter '\t'
+$ XZ_LEVEL: printf "LEVEL\tNOTE\n6\tdefault\n9\tsmallest, slow, high memory\n1\tfastest" --- --column 1 --headers 1 --delimiter '\t'
+$ GZIP_LEVEL: printf "LEVEL\tNOTE\n6\tdefault\n9\tsmallest\n1\tfastest" --- --column 1 --headers 1 --delimiter '\t'
+$ PART_SIZE: printf "100m\n500m\n1g\n2g\n4000m"
+$ SEVEN_ZIP: for c in 7zz 7z; do command -v "$c" >/dev/null && echo "$c"; done
+$ HOST: grep -E '^Host ' ~/.ssh/config 2>/dev/null | awk '{print $2}' | grep -v '\*'
+
+
+
+% compression, tar, archive
+
+@ compression-common
 
 # Create a tar containing files
-tar cf <name>.tar <files>
+tar -cf <NAME>.tar <PATHS>
 
-# Extract the files from a tar
-tar xf <tar_file>
+# Extract the files from a tar (any compression)
+tar -xf <TAR_ARCHIVE>
 
-# Create a tar with Gzip compression
-tar czf <name>.tar.gz <files> 
+# Create a tar with gzip compression
+tar -czf <NAME>.tar.gz <PATHS>
 
-# Extract a tar using Gzip
-tar xzf <targz_file>
+# Extract a gzip tar
+tar -xzf <GZ_FILE>
+
+# Create a tar with xz compression
+tar -cJf <NAME>.tar.xz <PATHS>
+
+# Create a tar with zstd compression
+tar --zstd -cf <NAME>.tar.zst <PATHS>
+
+# Create a tar, compression picked from the extension
+tar -caf <NAME>.<TAR_EXT> <PATHS>
+
+# Create a tar with multithreaded zstd at a chosen level
+tar --use-compress-program='zstd -T0 -<ZSTD_LEVEL>' -cf <NAME>.tar.zst <PATHS>
+
+# Create a tar with multithreaded xz at a chosen level
+tar --use-compress-program='xz -T0 -<XZ_LEVEL>' -cf <NAME>.tar.xz <PATHS>
+
+# Create a tar with parallel gzip (pigz)
+tar --use-compress-program=pigz -cf <NAME>.tar.gz <PATHS>
+
+# Create a tar of a directory's contents without the directory itself
+tar -caf <NAME>.<TAR_EXT> -C <DIR> .
+
+# Create a tar excluding patterns
+tar -caf <NAME>.<TAR_EXT> --exclude='<PATTERN>' <PATHS>
+
+# Create a tar excluding VCS, node_modules and logs
+tar -caf <NAME>.<TAR_EXT> --exclude='.git' --exclude='node_modules' --exclude='*.log' <PATHS>
+
+# Create a tar without macOS ._ AppleDouble files
+COPYFILE_DISABLE=1 tar -caf <NAME>.<TAR_EXT> <PATHS>
+
+# List a tar's contents without extracting (any compression)
+tar -tf <TAR_ARCHIVE>
+
+# List a tar's contents with permissions, owners and sizes
+tar -tvf <TAR_ARCHIVE>
+
+# Extract a tar into a directory
+mkdir -p <DEST_DIR> && tar -xf <TAR_ARCHIVE> -C <DEST_DIR>
+
+# Extract a tar into a directory, stripping the top folder
+mkdir -p <DEST_DIR> && tar -xf <TAR_ARCHIVE> -C <DEST_DIR> --strip-components 1
+
+# Extract selected files or paths from a tar
+tar -xf <TAR_ARCHIVE> <TAR_MEMBERS>
+
+# Extract selected files or paths from a tar into a directory
+mkdir -p <DEST_DIR> && tar -xf <TAR_ARCHIVE> -C <DEST_DIR> <TAR_MEMBERS>
+
+# Print a file from a tar to stdout
+tar -xOf <TAR_ARCHIVE> <TAR_MEMBERS>
+
+# Extract a tar preserving permissions
+tar -xpf <TAR_ARCHIVE>
+
+# Extract a zip, 7z, rar or iso with bsdtar
+mkdir -p <DEST_DIR> && bsdtar -xf <ARCHIVE> -C <DEST_DIR>
+
+# List a zip, 7z, rar or iso with bsdtar
+bsdtar -tf <ARCHIVE>
+
+
+
+% compression, gzip, xz, zstd, file
+
+@ compression-common
 
 # Compress file and appends .gz to its name
-gzip <path>
+gzip <FILE>
 
 # Decompress compressed file
-gzip -d <gz_file>
+gzip -d <GZ_FILE>
 
-$ path: ls
-$ tar_file: ls *.tar
-$ targz_file: ls *.tar.gz
-$ gz_file: ls *.gz
+# Compress a file with gzip at a level, keeping the original
+gzip -k -<GZIP_LEVEL> <FILE>
+
+# Compress a file with parallel gzip (pigz), keeping the original
+pigz -k -<GZIP_LEVEL> <FILE>
+
+# Compress a file with multithreaded zstd at a level, keeping the original
+zstd -T0 -<ZSTD_LEVEL> <FILE>
+
+# Compress a file with zstd at maximum level (22, high memory)
+zstd -T0 --ultra -22 <FILE>
+
+# Decompress a zstd file
+zstd -d <ZST_FILE>
+
+# Compress a file with multithreaded xz at a level, keeping the original
+xz -T0 -k -<XZ_LEVEL> <FILE>
+
+# Decompress an xz file, keeping the original
+xz -dk <XZ_FILE>
+
+# Show compressed and uncompressed size of a gzip file
+gzip -l <GZ_FILE>
+
+# Show compressed and uncompressed size of an xz file
+xz -l <XZ_FILE>
+
+# Show compressed and uncompressed size of a zstd file
+zstd -l <ZST_FILE>
+
+# Compare compression ratios of gzip, bzip2, xz and zstd on a file
+wc -c < <FILE>; for c in gzip bzip2 xz zstd; do printf '%s\t%s\n' "$c" "$($c -9 -c < <FILE> | wc -c)"; done
+
+
+
+% compression, zip, unzip
+
+@ compression-common
+
+# Zip a directory recursively
+zip -r <NAME>.zip <PATHS>
+
+# Zip a directory without .DS_Store and __MACOSX files
+zip -r -X <NAME>.zip <PATHS> -x '*.DS_Store' '__MACOSX/*'
+
+# Zip a directory excluding a pattern
+zip -r <NAME>.zip <PATHS> -x '<PATTERN>'
+
+# Zip with a password (weak ZipCrypto, prompts)
+zip -r -e <NAME>.zip <PATHS>
+
+# List a zip's contents without extracting
+unzip -l <ZIP_ARCHIVE>
+
+# Extract a zip into a directory
+unzip <ZIP_ARCHIVE> -d <DEST_DIR>
+
+# Extract selected files from a zip into a directory
+unzip <ZIP_ARCHIVE> <ZIP_MEMBERS> -d <DEST_DIR>
+
+# Print a file from a zip to stdout
+unzip -p <ZIP_ARCHIVE> <ZIP_MEMBERS>
+
+# Split a new zip into parts of a size
+zip -r -s <PART_SIZE> <NAME>.zip <PATHS>
+
+# Join a split zip into a single zip
+zip -s 0 <ZIP_ARCHIVE> --out <NAME>.zip
+
+
+
+% compression, 7z, 7zip
+
+@ compression-common
+
+; brew sevenzip installs 7zz, Arch 7zip installs 7z.
+
+# Create a 7z archive at maximum compression
+<SEVEN_ZIP> a -t7z -mx=9 <NAME>.7z <PATHS>
+
+# Create a 7z archive with AES-256 and encrypted file names (prompts)
+<SEVEN_ZIP> a -t7z -mx=9 -mhe=on -p <NAME>.7z <PATHS>
+
+# Create a zip with AES-256 using 7z (prompts)
+<SEVEN_ZIP> a -tzip -mem=AES256 -p <NAME>.zip <PATHS>
+
+# Create a 7z archive split into volumes
+<SEVEN_ZIP> a -t7z -v<PART_SIZE> <NAME>.7z <PATHS>
+
+# List a 7z archive's contents
+<SEVEN_ZIP> l <SEVEN_ZIP_ARCHIVE>
+
+# Extract a 7z archive into a directory, keeping paths
+<SEVEN_ZIP> x <SEVEN_ZIP_ARCHIVE> -o<DEST_DIR>
+
+# Extract selected paths from a 7z archive into a directory
+<SEVEN_ZIP> x <SEVEN_ZIP_ARCHIVE> -o<DEST_DIR> '<PATH_IN_ARCHIVE>'
+
+# Test a 7z archive's integrity
+<SEVEN_ZIP> t <SEVEN_ZIP_ARCHIVE>
+
+
+
+% compression, rar, unrar
+
+@ compression-common
+
+# List a rar archive's contents
+unrar l <RAR_ARCHIVE>
+
+# Extract a rar archive into a directory, keeping paths
+unrar x <RAR_ARCHIVE> <DEST_DIR>/
+
+# Test a rar archive's integrity
+unrar t <RAR_ARCHIVE>
+
+
+
+% compression, split, join
+
+@ compression-common
+
+# Split a big file into parts of a size
+split -b <PART_SIZE> <FILE> <FILE>.part.
+
+# Join split parts back into one file
+cat <PARTS_PREFIX>* > <OUTPUT_FILE>
+
+
+
+% compression, test, integrity, verify
+
+@ compression-common
+
+# Test a gzip file's integrity
+gzip -t <GZ_FILE>
+
+# Test an xz file's integrity
+xz -t <XZ_FILE>
+
+# Test a zstd file's integrity
+zstd -t <ZST_FILE>
+
+# Test a zip's integrity
+unzip -tq <ZIP_ARCHIVE>
+
+# Test a tar's integrity by reading it fully
+tar -tf <TAR_ARCHIVE> > /dev/null && echo OK
+
+
+
+% compression, ssh, stream, pipe
+
+@ compression-common
+
+# Copy a directory to a remote host as a zstd stream
+tar -cf - <PATHS> | zstd -T0 -3 | ssh <HOST> 'zstd -dc | tar -xf - -C <REMOTE_DIR>'
+
+# Pull a remote directory as a zstd stream
+mkdir -p <DEST_DIR> && ssh <HOST> 'tar -cf - -C <REMOTE_DIR> . | zstd -T0 -3' | zstd -dc | tar -xf - -C <DEST_DIR>
+
+# Save a remote directory as a local .tar.zst
+ssh <HOST> 'tar -cf - -C <REMOTE_DIR> . | zstd -T0 -3' > <NAME>.tar.zst

@@ -1,0 +1,27 @@
+% tcpdump-macos-common
+
+$ INTERFACE: { route -n get default 2>/dev/null | awk '/interface/{print $2}'; printf 'pktap,all\nany\n'; tcpdump -D 2>/dev/null | sed -E 's/^[0-9]+\.//; s/ .*//'; } | awk '!seen[$0]++'
+$ PORT: printf "443\n80\n53\n22\n25\n5353"
+$ PCAP_FILE: ls -t *.pcap *.pcapng 2>/dev/null || echo capture.pcap
+$ PROCESS: lsof +c 0 -nP -i | awk 'NR>1{print $1}' | sort -u
+
+
+
+% tcpdump, macos, process, pktap
+
+@ tcpdump-macos-common
+
+# Capture with process name and PID for every packet (macOS)
+sudo tcpdump -i pktap,all -k NP -nn -l
+
+# Capture only one process's traffic (macOS)
+sudo tcpdump -i pktap,all -k NP -nn -l -Q "proc = '<PROCESS>'"
+
+# Capture one process's traffic to a port (macOS)
+sudo tcpdump -i pktap,all -k NP -nn -l -Q "proc = '<PROCESS>'" port <PORT>
+
+# Capture to a file with process names kept (pcapng)
+sudo tcpdump -i pktap,all -k NP -nn -s 0 -w <PCAP_FILE>
+
+# Open a capture in Wireshark
+open -a Wireshark <PCAP_FILE>

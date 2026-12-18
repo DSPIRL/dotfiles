@@ -1,0 +1,257 @@
+% systemd-linux-common
+
+$ SERVICE: systemctl list-units --type=service --all --no-legend --plain | awk '{print $1}' | sed 's/\.service$//' --- --preview 'systemctl status --no-pager {}'
+$ SERVICE_ACTIVE: systemctl list-units --type=service --state=active --no-legend --plain | awk '{print $1}' | sed 's/\.service$//'
+$ SERVICE_INACTIVE: systemctl list-units --type=service --state=inactive --no-legend --plain | awk '{print $1}' | sed 's/\.service$//'
+$ SERVICE_ENABLED: systemctl list-unit-files --type=service --state=enabled --no-legend | awk '{print $1}' | sed 's/\.service$//'
+$ SERVICE_DISABLED: systemctl list-unit-files --type=service --state=disabled --no-legend | awk '{print $1}' | sed 's/\.service$//'
+$ USER_SERVICE: systemctl --user list-units --type=service --all --no-legend --plain | awk '{print $1}' | sed 's/\.service$//' --- --preview 'systemctl --user status --no-pager {}'
+$ UNIT: systemctl list-units --all --no-legend --plain | awk '{print $1}' --- --preview 'systemctl status --no-pager {}'
+$ UNIT_FILE: systemctl list-unit-files --no-legend | awk '{print $1}'
+$ FAILED_UNIT: systemctl list-units --state=failed --no-legend --plain | awk '{print $1}'
+$ TIMER: systemctl list-timers --all --no-legend | grep -oE '[^ ]+\.timer' | sed 's/\.timer$//'
+$ PRIORITY: printf "PRIORITY\tLEVELS\nerr\temerg..err\nwarning\temerg..warning\nnotice\temerg..notice\ninfo\temerg..info\ndebug\tall" --- --column 1 --headers 1 --delimiter '\t'
+$ BOOT: journalctl --list-boots --no-pager | tail -n +2 | awk '{print $1 "\t" $3 " " $4 " " $5}' | tac --- --column 1 --delimiter '\t'
+$ SINCE: printf "10 min ago\n1 hour ago\ntoday\nyesterday\n2 days ago"
+$ VACUUM_SIZE: printf "200M\n500M\n1G"
+$ VACUUM_TIME: printf "1week\n2weeks\n1month"
+
+
+
+% systemctl, systemd, service, linux
+
+@ systemd-linux-common
+
+# Start a service
+sudo systemctl start <SERVICE_INACTIVE>
+
+# Stop a service
+sudo systemctl stop <SERVICE_ACTIVE>
+
+# Restart a service
+sudo systemctl restart <SERVICE>
+
+# Reload a service's configuration
+sudo systemctl reload <SERVICE_ACTIVE>
+
+# Service status
+systemctl status <SERVICE>
+
+# Enable a service at boot
+sudo systemctl enable <SERVICE_DISABLED>
+
+# Enable and start a service now
+sudo systemctl enable --now <SERVICE_DISABLED>
+
+# Disable a service at boot
+sudo systemctl disable <SERVICE_ENABLED>
+
+# Disable and stop a service now
+sudo systemctl disable --now <SERVICE_ENABLED>
+
+# Mask a unit so nothing can start it
+sudo systemctl mask <UNIT_FILE>
+
+# Unmask a unit
+sudo systemctl unmask <UNIT_FILE>
+
+# Check whether a service is enabled and active
+systemctl is-enabled <SERVICE>; systemctl is-active <SERVICE>
+
+# List running services
+systemctl list-units --type=service --state=running
+
+# List enabled services
+systemctl list-unit-files --type=service --state=enabled
+
+# List disabled services
+systemctl list-unit-files --type=service --state=disabled
+
+# List masked units
+systemctl list-unit-files --state=masked
+
+# List failed units
+systemctl --failed
+
+# Reset the failed state of a unit
+sudo systemctl reset-failed <FAILED_UNIT>
+
+# Reload systemd after editing unit files
+sudo systemctl daemon-reload
+
+# Show a unit file and its drop-ins
+systemctl cat <UNIT>
+
+# Edit a unit with a drop-in override
+sudo systemctl edit <UNIT>
+
+# Edit the full unit file (copied to /etc/systemd/system)
+sudo systemctl edit --full <UNIT>
+
+# Revert a unit to its vendor version (removes overrides)
+sudo systemctl revert <UNIT>
+
+# Show all properties of a unit
+systemctl show <UNIT>
+
+# Show selected properties of a unit
+systemctl show <UNIT> -p ActiveState,SubState,MainPID,ExecMainStartTimestamp,FragmentPath,DropInPaths
+
+# List dependencies of a unit
+systemctl list-dependencies <UNIT>
+
+
+
+% systemctl, systemd, user, service, linux
+
+@ systemd-linux-common
+
+# Status of a user service
+systemctl --user status <USER_SERVICE>
+
+# Restart a user service
+systemctl --user restart <USER_SERVICE>
+
+# Enable and start a user service now
+systemctl --user enable --now <USER_SERVICE>
+
+# Disable and stop a user service now
+systemctl --user disable --now <USER_SERVICE>
+
+# List running user services
+systemctl --user list-units --type=service --state=running
+
+# List failed user units
+systemctl --user --failed
+
+# Reload the user systemd instance after editing unit files
+systemctl --user daemon-reload
+
+# Edit a user unit with a drop-in override
+systemctl --user edit <USER_SERVICE>
+
+# Show logs of a user service
+journalctl --user -u <USER_SERVICE> -b
+
+# Follow logs of a user service
+journalctl --user -u <USER_SERVICE> -f
+
+# Keep user services running after logout
+sudo loginctl enable-linger $USER
+
+
+
+% systemd, timer, cron, linux
+
+@ systemd-linux-common
+
+# List all timers with next and last run
+systemctl list-timers --all
+
+# List user timers
+systemctl --user list-timers --all
+
+# Status of a timer
+systemctl status <TIMER>.timer
+
+# Show the schedule and service of a timer
+systemctl show <TIMER>.timer -p TimersCalendar,TimersMonotonic,Unit,NextElapseUSecRealtime,LastTriggerUSec
+
+# Run a timer's service now
+sudo systemctl start "$(systemctl show <TIMER>.timer -p Unit --value)"
+
+# Logs of a timer's service
+journalctl -u "$(systemctl show <TIMER>.timer -p Unit --value)" -b
+
+# Check when a calendar expression fires next
+systemd-analyze calendar --iterations 5 '<CALENDAR_EXPR>'
+
+
+
+% journalctl, journal, logs, systemd, linux
+
+@ systemd-linux-common
+
+# Logs of a service since boot
+journalctl -u <SERVICE> -b
+
+# Errors of a service since boot
+journalctl -u <SERVICE> -b -p err
+
+# Follow logs of a service
+journalctl -u <SERVICE> -f
+
+# Last N lines of a service's logs
+journalctl -u <SERVICE> -n <LINES> --no-pager
+
+# Logs of a service since a time
+journalctl -u <SERVICE> --since '<SINCE>'
+
+# Logs of a service between two times
+journalctl -u <SERVICE> --since '<SINCE>' --until '<UNTIL>'
+
+# All logs at a priority or worse since boot
+journalctl -b -p <PRIORITY>
+
+# Errors since boot
+journalctl -b -p err
+
+# Errors from the previous boot
+journalctl -b -1 -p err
+
+# Last lines of the previous boot (why did it crash or shut down)
+journalctl -b -1 -n 100 --no-pager
+
+# Logs from a chosen boot
+journalctl -b <BOOT>
+
+# List boots
+journalctl --list-boots
+
+# Kernel messages since boot
+journalctl -k -b
+
+# Kernel errors since boot
+journalctl -k -b -p err
+
+# Follow all logs
+journalctl -f
+
+# Logs of an executable
+journalctl _COMM=<COMMAND> -b
+
+# Logs as JSON with all fields
+journalctl -u <SERVICE> -b -o json-pretty
+
+# Disk usage of the journal
+journalctl --disk-usage
+
+# Shrink the journal to a size
+sudo journalctl --vacuum-size=<VACUUM_SIZE>
+
+# Delete journal entries older than a time
+sudo journalctl --vacuum-time=<VACUUM_TIME>
+
+
+
+% systemd-analyze, systemd, boot, linux
+
+@ systemd-linux-common
+
+# Total boot time
+systemd-analyze
+
+# Units that took longest to start
+systemd-analyze blame | head -30
+
+# Critical chain of the boot
+systemd-analyze critical-chain
+
+# Critical chain of a unit
+systemd-analyze critical-chain <UNIT>
+
+# Check a unit file for errors
+systemd-analyze verify <UNIT>
+
+# Security exposure score of services
+systemd-analyze security

@@ -1,0 +1,618 @@
+% jj-common
+
+; Plain `jj` runs `jj log` (ui.default-command in the jj config).
+
+$ CHANGE: jj log --no-graph --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t'
+$ CHANGES: jj log --no-graph --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t' --multi
+$ MUTABLE: jj log --no-graph -r 'mutable()' --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t'
+$ MUTABLES: jj log --no-graph -r 'mutable()' --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t' --multi
+$ DEST: printf 'trunk()\n@\n@-\n'; jj log --no-graph --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t'
+$ BOOKMARK: jj bookmark list -T 'if(!remote, name ++ "\n")'
+$ BOOKMARKS: jj bookmark list -T 'if(!remote, name ++ "\n")' --- --multi
+$ REMOTE_BOOKMARK: jj bookmark list --all-remotes -T 'if(remote && remote != "git" && !tracked, name ++ "@" ++ remote ++ "\n")'
+$ TRACKED_BOOKMARK: jj bookmark list --tracked -T 'if(remote && remote != "git", name ++ "@" ++ remote ++ "\n")'
+$ REMOTE: jj git remote list --- --column 1 --delimiter ' '
+$ OPERATION: jj op log --no-graph -T 'id.short() ++ "\t" ++ time.start().ago() ++ "\t" ++ description ++ "\n"' --- --column 1 --delimiter '\t'
+$ CONFLICTED_FILE: jj resolve --list
+$ FILE: jj file list
+$ FILES: jj file list --- --multi
+$ WORKSPACE: jj workspace list -T 'name ++ "\n"'
+$ REVSET: printf "REVSET\tMEANING\nmine()\tChanges authored by me\ntrunk()\tHead of the default remote branch (main/master)\n@-\tParent of the working copy\n::@\tAncestors of the working copy\ntrunk()..@\tMy stack on top of trunk\nmutable()\tRewritable changes\nconflicts()\tChanges with conflicts\nempty()\tChanges with no diff\nbookmarks()\tChanges with a local bookmark\nremote_bookmarks()\tChanges with a remote bookmark\nheads(all())\tAll heads\nall()\tEverything" --- --column 1 --headers 1 --delimiter '\t'
+
+
+
+% jj, init, clone, colocate
+
+@ jj-common
+
+# Create a jj repo backed by git (colocated, .git and .jj side by side)
+jj git init
+
+# Create a jj repo in a new directory
+jj git init <DIR>
+
+# Start using jj in an existing git repo
+jj git init --colocate
+
+# Clone a git repo
+jj git clone '<URL>' <DIR>
+
+# Clone a git repo without colocation (no .git in the workspace)
+jj git clone --no-colocate '<URL>' <DIR>
+
+# Show whether the repo is colocated with git
+jj git colocation status
+
+# Make an existing jj repo colocated with git
+jj git colocation enable
+
+# Show the workspace root directory
+jj root
+
+# Set user name and email for jj
+jj config set --user user.name '<NAME>'
+jj config set --user user.email '<EMAIL>'
+
+# Edit the user jj config
+jj config edit --user
+
+# Show the effective jj config
+jj config list
+
+
+
+% jj, status, log, show, diff
+
+@ jj-common
+
+# Show working-copy status
+jj st
+
+# Show the log (default revset)
+jj log
+
+# Show the log for a revset
+jj log -r '<REVSET>'
+
+# Show the full history of everything
+jj log -r 'all()'
+
+# Show the log with changed files
+jj log -s -r '<REVSET>'
+
+# Show the log without the graph, one line per change
+jj log --no-graph -T 'builtin_log_oneline'
+
+# Show a change (description and diff)
+jj show <CHANGE>
+
+# Show the diff of the working copy
+jj diff
+
+# Show the diff of a change
+jj diff -r <CHANGE>
+
+# Show changed file names of a change
+jj diff -r <CHANGE> --summary
+
+# Show a diff stat of a change
+jj diff -r <CHANGE> --stat
+
+# Show the diff between two revisions
+jj diff --from <CHANGE> --to <CHANGE2>
+
+# Show the diff in git format
+jj diff -r <CHANGE> --git
+
+# Show how a change evolved over time
+jj evolog -r <CHANGE>
+
+# Show who changed each line of a file
+jj file annotate <FILE>
+
+# Print a file as of a revision
+jj file show -r <CHANGE> <FILE>
+
+$ CHANGE2: jj log --no-graph --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t'
+
+
+
+% jj, describe, new, commit, edit
+
+@ jj-common
+
+# Set the description of the working-copy change
+jj describe -m '<MESSAGE>'
+
+# Set the description of a change
+jj describe <MUTABLE> -m '<MESSAGE>'
+
+# Edit the description of a change in the editor
+jj describe <MUTABLE>
+
+# Describe the working copy and start a new change on top (like git commit)
+jj commit -m '<MESSAGE>'
+
+# Commit only some files, leaving the rest in the working copy
+jj commit <FILES> -m '<MESSAGE>'
+
+# Start a new empty change on top of the working copy
+jj new
+
+# Start a new change on top of a revision
+jj new <CHANGE>
+
+# Start a new change on top of trunk
+jj new 'trunk()'
+
+# Start a new change with a description
+jj new <CHANGE> -m '<MESSAGE>'
+
+# Create a merge change with several parents
+jj new <CHANGES>
+
+# Insert a new change before a revision
+jj new -B <MUTABLE>
+
+# Insert a new change after a revision
+jj new -A <MUTABLE>
+
+# Edit an existing change directly in the working copy
+jj edit <MUTABLE>
+
+# Move the working copy to the parent change
+jj prev
+
+# Move the working copy to the child change
+jj next
+
+# Edit the parent change instead of creating a new one on top
+jj prev --edit
+
+# Discard working-copy changes to a file
+jj restore <FILE>
+
+# Discard all working-copy changes
+jj restore
+
+# Restore a file from another revision
+jj restore --from <CHANGE> <FILE>
+
+
+
+% jj, undo, redo, operation, op log
+
+@ jj-common
+
+# Undo the last operation
+jj undo
+
+# Redo the last undone operation
+jj redo
+
+# Show the operation log
+jj op log
+
+# Show the operation log with what each operation changed
+jj op log --op-diff --limit 10
+
+# Show what an operation changed
+jj op show <OPERATION>
+
+# Restore the whole repo to an earlier operation
+jj op restore <OPERATION>
+
+# Revert a single earlier operation
+jj op revert <OPERATION>
+
+# Show the log as it was at an earlier operation
+jj log --at-op <OPERATION>
+
+
+
+% jj, split, squash, absorb, diffedit
+
+@ jj-common
+
+# Split the working copy into two changes interactively
+jj split
+
+# Split a change interactively
+jj split -r <MUTABLE>
+
+# Split given files out of the working copy into a first change
+jj split <FILES> -m '<MESSAGE>'
+
+# Squash the working copy into its parent
+jj squash
+
+# Squash the working copy into its parent, keeping the parent description
+jj squash -u
+
+# Squash only some files into the parent
+jj squash <FILES>
+
+# Squash selected hunks into the parent interactively
+jj squash -i
+
+# Squash a change into its parent
+jj squash -r <MUTABLE>
+
+# Move changes from one revision into another
+jj squash --from <MUTABLE> --into <MUTABLE2>
+
+# Move working-copy changes into the change that last touched those lines
+jj absorb
+
+# Absorb changes from a revision into its ancestors
+jj absorb --from <MUTABLE>
+
+# Edit the diff of a change in the diff editor
+jj diffedit -r <MUTABLE>
+
+# Edit the diff of the working copy in the diff editor
+jj diffedit
+
+$ MUTABLE2: jj log --no-graph -r 'mutable()' --limit 50 -T 'change_id.shortest(8) ++ "\t" ++ if(description, description.first_line(), "(no description)") ++ "\t" ++ bookmarks ++ "\n"' --- --column 1 --delimiter '\t'
+
+
+
+% jj, rebase
+
+@ jj-common
+
+# Rebase the current stack onto trunk (like git rebase main)
+jj rebase -o 'trunk()'
+
+# Rebase a whole branch (stack containing a revision) onto a destination
+jj rebase -b <MUTABLE> -o <DEST>
+
+# Rebase a revision and its descendants onto a destination
+jj rebase -s <MUTABLE> -o <DEST>
+
+# Move a single revision onto a destination, leaving descendants in place
+jj rebase -r <MUTABLE> -o <DEST>
+
+# Move a revision to after another revision
+jj rebase -r <MUTABLE> -A <DEST>
+
+# Move a revision to before another revision
+jj rebase -r <MUTABLE> -B <DEST>
+
+# Rebase all my changes onto trunk
+jj rebase -s 'roots(trunk()..mine() & mutable())' -o 'trunk()'
+
+# Rebase onto trunk and drop changes that became empty
+jj rebase -o 'trunk()' --skip-emptied
+
+
+
+% jj, abandon, duplicate, revert
+
+@ jj-common
+
+# Abandon a change (descendants are rebased onto its parent)
+jj abandon <MUTABLE>
+
+# Abandon several changes
+jj abandon <MUTABLES>
+
+# Abandon all empty changes without a description
+jj abandon 'mutable() & empty() & description(exact:"") ~ @'
+
+# Duplicate a change onto the same parent
+jj duplicate <CHANGE>
+
+# Duplicate a change onto a destination (like git cherry-pick)
+jj duplicate <CHANGE> -o <DEST>
+
+# Create a change that reverts a revision, on top of the working copy
+jj revert -r <CHANGE> -B @
+
+
+
+% jj, bookmark, branch
+
+@ jj-common
+
+# List local bookmarks
+jj bookmark list
+
+# List all bookmarks including remote ones
+jj bookmark list --all-remotes
+
+# Create a bookmark at the working-copy parent
+jj bookmark create <NEW_BOOKMARK> -r @-
+
+# Create a bookmark at a revision
+jj bookmark create <NEW_BOOKMARK> -r <CHANGE>
+
+# Create or update a bookmark to point at a revision
+jj bookmark set <NEW_BOOKMARK> -r <CHANGE>
+
+# Move a bookmark to a revision
+jj bookmark move <BOOKMARK> --to <CHANGE>
+
+# Move the closest bookmark up to the working-copy parent
+jj bookmark advance --to @-
+
+# Rename a bookmark
+jj bookmark rename <BOOKMARK> <NEW_BOOKMARK>
+
+# Delete a bookmark (push --deleted removes it on the remote)
+jj bookmark delete <BOOKMARKS>
+
+# Forget a bookmark locally without deleting it on the remote
+jj bookmark forget <BOOKMARK>
+
+# Track a remote bookmark
+jj bookmark track <REMOTE_BOOKMARK>
+
+# Stop tracking a remote bookmark
+jj bookmark untrack <TRACKED_BOOKMARK>
+
+# Start working on top of a bookmark
+jj new <BOOKMARK>
+
+
+
+% jj, git, fetch, push, remote
+
+@ jj-common
+
+# Fetch from the default remote
+jj git fetch
+
+# Fetch from all remotes
+jj git fetch --all-remotes
+
+# Fetch a single branch from a remote
+jj git fetch --remote <REMOTE> -b <BRANCH>
+
+# Fetch and rebase my stack onto the new trunk
+jj git fetch
+jj rebase -o 'trunk()'
+
+# Push bookmarks between the remote and the working copy
+jj git push
+
+# Push all tracked bookmarks that changed
+jj git push --tracked
+
+# Push a bookmark
+jj git push -b <BOOKMARK>
+
+# Push a new bookmark (starts tracking it on the remote)
+jj git push -b <BOOKMARK>
+
+# Push all bookmarks, including new ones
+jj git push --all
+
+# Push bookmark deletions to the remote
+jj git push --deleted
+
+# Push a change, creating a generated bookmark for it
+jj git push -c <MUTABLE>
+
+# Push a change under a new bookmark name
+jj git push --named <NEW_BOOKMARK>=<CHANGE>
+
+# Show what a push would do
+jj git push --dry-run
+
+# Push to a specific remote
+jj git push --remote <REMOTE> -b <BOOKMARK>
+
+# List git remotes
+jj git remote list
+
+# Add a git remote
+jj git remote add <REMOTE_NAME> '<URL>'
+
+# Change the URL of a git remote
+jj git remote set-url <REMOTE> '<URL>'
+
+# Remove a git remote
+jj git remote remove <REMOTE>
+
+
+
+% jj, conflicts, resolve, merge
+
+@ jj-common
+
+# List conflicted files in the working copy
+jj resolve --list
+
+# List conflicted files in a revision
+jj resolve --list -r <CHANGE>
+
+# Show changes with conflicts
+jj log -r 'conflicts()'
+
+# Resolve a conflicted file with the merge tool
+jj resolve <CONFLICTED_FILE>
+
+# Resolve all conflicts with the merge tool
+jj resolve
+
+# Resolve a conflict by taking side 1 (the rebase destination)
+jj resolve --tool ':ours' <CONFLICTED_FILE>
+
+# Resolve a conflict by taking side 2 (the rebased change)
+jj resolve --tool ':theirs' <CONFLICTED_FILE>
+
+# Fix conflicts by hand in a new change on top of the conflicted one
+jj new <CHANGE>
+
+# Move the conflict fix into the conflicted parent
+jj squash
+
+
+
+% jj, revset, query
+
+@ jj-common
+
+# Show a revset from a list of common ones
+jj log -r '<REVSET>'
+
+# Show my changes
+jj log -r 'mine()'
+
+# Show my stack on top of trunk
+jj log -r 'trunk()..@'
+
+# Show my unpushed changes
+jj log -r 'remote_bookmarks()..@'
+
+# Show ancestors of a revision (limited)
+jj log -r 'ancestors(<CHANGE>, <DEPTH>)'
+
+# Show changes with conflicts
+jj log -r 'conflicts()'
+
+# Show empty changes
+jj log -r 'empty() & mutable()'
+
+# Show changes whose description matches a string
+jj log -r 'description(substring-i:"<TEXT>")'
+
+# Show changes that touched a file
+jj log -r 'files("<PATH>")'
+
+# Show changes by an author
+jj log -r 'author(substring-i:"<AUTHOR>")'
+
+# Show all heads (tips of branches)
+jj log -r 'heads(all())'
+
+# Show changes from the last N days
+jj log -r 'committer_date(after:"<DAYS> days ago")'
+
+$ DEPTH: printf "5\n10\n20\n50"
+$ DAYS: printf "1\n7\n30"
+
+
+
+% jj, file, track, untrack
+
+@ jj-common
+
+# List files in the working copy
+jj file list
+
+# Track a file (e.g. an ignored one)
+jj file track --include-ignored <PATH>
+
+# Stop tracking a file (it must be ignored first)
+jj file untrack <FILE>
+
+# Delete a file from the working copy
+jj file delete <FILES>
+
+# Make a file executable
+jj file chmod x <FILE>
+
+# Search tracked files for a regex
+jj file search -p '<REGEX>'
+
+
+
+% jj, workspace, worktree
+
+@ jj-common
+
+# List workspaces
+jj workspace list
+
+# Add a workspace in a new directory (like git worktree add)
+jj workspace add <DIR>
+
+# Add a workspace at a revision with a name
+jj workspace add --name <WORKSPACE_NAME> -r <CHANGE> <DIR>
+
+# Forget a workspace (files stay on disk)
+jj workspace forget <WORKSPACE>
+
+# Remove a workspace and delete its directory
+jj workspace remove <WORKSPACE>
+
+# Update a stale workspace
+jj workspace update-stale
+
+
+
+% jj, git, cheatsheet, equivalent
+
+@ jj-common
+
+; jj has no index: the working copy is always a change (@), auto-snapshotted.
+
+# git status -> jj status
+jj st
+
+# git add + git commit -m -> jj commit -m
+jj commit -m '<MESSAGE>'
+
+# git commit --amend (contents) -> jj squash
+jj squash
+
+# git commit --amend -m -> jj describe @- -m
+jj describe @- -m '<MESSAGE>'
+
+# git checkout -b / git switch -c -> jj new + bookmark
+jj new <CHANGE>
+jj bookmark create <NEW_BOOKMARK> -r @
+
+# git checkout / git switch -> jj new
+jj new <BOOKMARK>
+
+# git reset --hard -> jj abandon (discard working copy)
+jj abandon @
+
+# git restore <file> -> jj restore <file>
+jj restore <FILE>
+
+# git reset --soft HEAD~ -> jj squash --from @- into @
+jj squash --from @- --into @
+
+# git stash -> jj new @- (old change stays in the log)
+jj new @-
+
+# git rebase main -> jj rebase -o trunk()
+jj rebase -o 'trunk()'
+
+# git rebase -i (reorder) -> jj rebase -r -A/-B
+jj rebase -r <MUTABLE> -A <DEST>
+
+# git cherry-pick -> jj duplicate
+jj duplicate <CHANGE> -o @
+
+# git revert -> jj revert
+jj revert -r <CHANGE> -B @
+
+# git branch -> jj bookmark list
+jj bookmark list
+
+# git pull -> jj git fetch + rebase
+jj git fetch
+jj rebase -o 'trunk()'
+
+# git push -u origin <branch> -> jj git push -b
+jj git push -b <BOOKMARK>
+
+# git log --oneline --graph -> jj log
+jj log -T 'builtin_log_oneline'
+
+# git blame -> jj file annotate
+jj file annotate <FILE>
+
+# git reflog -> jj op log
+jj op log
+
+# git worktree add -> jj workspace add
+jj workspace add <DIR>
+
+# git rm --cached -> jj file untrack
+jj file untrack <FILE>

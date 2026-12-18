@@ -1,0 +1,532 @@
+% jq-common
+
+$ JSON_FILE: find . -maxdepth 2 -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.ndjson' -o -name '*.geojson' \) ! -path '*/node_modules/*' | sed 's|^\./||' | sort
+$ OTHER_JSON_FILE: find . -maxdepth 2 -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.ndjson' -o -name '*.geojson' \) ! -path '*/node_modules/*' | sed 's|^\./||' | sort
+$ JSON_FILES: find . -maxdepth 2 -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.ndjson' -o -name '*.geojson' \) ! -path '*/node_modules/*' | sed 's|^\./||' | sort --- --multi
+$ FILE: find . -maxdepth 1 -type f ! -name '.DS_Store' | sed 's|^\./||' | sort
+$ CSV_FILE: find . -maxdepth 2 -type f \( -name '*.csv' -o -name '*.tsv' -o -name '*.txt' \) | sed 's|^\./||' | sort
+$ JQ_PATH: jq -r 'def fmt: map(if type == "number" then "[\(.)]" elif test("^[A-Za-z_][A-Za-z0-9_]*$") then ".\(.)" else "[\(tojson)]" end) | join("") | if startswith("[") then "." + . else . end; paths | fmt' <JSON_FILE> | head -n 2000
+$ ARRAY_PATH: jq -r 'def fmt: map(if type == "number" then "[\(.)]" elif test("^[A-Za-z_][A-Za-z0-9_]*$") then ".\(.)" else "[\(tojson)]" end) | join("") | if startswith("[") then "." + . else . end; (if type == "array" then "." else empty end), (paths(type == "array") | fmt)' <JSON_FILE> | head -n 2000
+$ FIELD: jq -r '[.. | objects | keys[]] | unique[] | if test("^[A-Za-z_][A-Za-z0-9_]*$") then . else tojson end' <JSON_FILE>
+$ VALUE: jq -c '[.. | objects | .<FIELD>? | select(. != null)] | unique[]' <JSON_FILE> | head -n 500
+$ ENV_VAR: env | cut -d= -f1 | sort -u
+
+
+
+% jq, json, format
+
+@ jq-common
+
+# Pretty-print a JSON file
+jq . <JSON_FILE>
+
+# Pretty-print JSON from the clipboard
+{ pbpaste 2>/dev/null || wl-paste 2>/dev/null || xclip -o -selection clipboard; } | jq .
+
+# Compact JSON onto one line
+jq -c . <JSON_FILE>
+
+# Print array elements one per line (JSON Lines / NDJSON)
+jq -c '.[]' <JSON_FILE>
+
+# Slurp JSON Lines into one array
+jq -s . <JSON_FILE>
+
+# Sort object keys recursively
+jq -S . <JSON_FILE>
+
+# Indent with tabs
+jq --tab . <JSON_FILE>
+
+# Validate JSON (prints nothing and exits 0 when valid)
+jq empty <JSON_FILE> && echo VALID
+
+# Validate several JSON files, listing invalid ones
+for f in <JSON_FILES>; do jq empty "$f" >/dev/null 2>&1 || echo "INVALID: $f"; done
+
+
+
+% jq, json, query, extract
+
+@ jq-common
+
+# Extract a value by path (raw output for strings)
+< <JSON_FILE> jq -r '<JQ_PATH>'
+
+# Extract a value by path as JSON
+< <JSON_FILE> jq '<JQ_PATH>'
+
+# Extract a nested field from stdin
+jq -r '.<FIELD_PATH>'
+
+# Extract an array element by index (negative counts from the end)
+< <JSON_FILE> jq '<ARRAY_PATH>[<INDEX>]'
+
+# Extract a slice of an array
+< <JSON_FILE> jq '<ARRAY_PATH>[<START>:<END>]'
+
+# Extract one field from every element of an array
+< <JSON_FILE> jq -r '<ARRAY_PATH>[].<FIELD>'
+
+# Extract several fields from every element as a new object
+< <JSON_FILE> jq '<ARRAY_PATH> | map({<FIELD>, <OTHER_FIELD>})'
+
+# Extract a field with a default when missing or null
+< <JSON_FILE> jq -r '<JQ_PATH> // "<DEFAULT>"'
+
+# List the keys of an object (sorted)
+< <JSON_FILE> jq '<JQ_PATH> | keys'
+
+# List the keys of an object in document order
+< <JSON_FILE> jq '<JQ_PATH> | keys_unsorted'
+
+# Length of an array, object, or string
+< <JSON_FILE> jq '<JQ_PATH> | length'
+
+# Type of a value
+< <JSON_FILE> jq '<JQ_PATH> | type'
+
+# List every path in the document
+jq -c 'paths' <JSON_FILE>
+
+# List every leaf path as dotted strings
+jq -r 'paths(type != "object" and type != "array") | map(tostring) | join(".")' <JSON_FILE>
+
+# List every leaf path with its value
+jq -r 'paths(type != "object" and type != "array") as $p | "\($p | map(tostring) | join("."))\t\(getpath($p))"' <JSON_FILE>
+
+# Find the paths where a string value appears
+jq -c --arg v '<SEARCH_VALUE>' 'paths(. == $v)' <JSON_FILE>
+
+# Find the paths whose string value contains a substring
+jq -c --arg v '<SEARCH_VALUE>' 'paths(type == "string" and contains($v))' <JSON_FILE>
+
+# Find the paths of a key anywhere in the document
+jq -c --arg k '<KEY>' 'paths | select(.[-1] == $k)' <JSON_FILE>
+
+# Print every value of a key anywhere in the document
+jq -c --arg k '<KEY>' '.. | objects | select(has($k)) | .[$k]' <JSON_FILE>
+
+$ OTHER_FIELD: jq -r '[.. | objects | keys[]] | unique[] | if test("^[A-Za-z_][A-Za-z0-9_]*$") then . else tojson end' <JSON_FILE>
+$ INDEX: printf "0\n1\n-1"
+
+
+
+% jq, json, filter, array
+
+@ jq-common
+
+; VALUE is JSON: "text", 42, true, null.
+
+# Keep array elements where a field equals a value
+< <JSON_FILE> jq '<ARRAY_PATH> | map(select(.<FIELD> == <VALUE>))'
+
+# Keep array elements where a field matches a regex (case-insensitive)
+< <JSON_FILE> jq --arg re '<REGEX>' '<ARRAY_PATH> | map(select(.<FIELD> | tostring | test($re; "i")))'
+
+# Keep array elements where a number field is greater than a value
+< <JSON_FILE> jq '<ARRAY_PATH> | map(select(.<FIELD> > <NUMBER>))'
+
+# Keep array elements where a field is present and not null
+< <JSON_FILE> jq '<ARRAY_PATH> | map(select(.<FIELD> != null))'
+
+# Keep array elements where a field is in a list of values
+< <JSON_FILE> jq '<ARRAY_PATH> | map(select(.<FIELD> | IN(<VALUE>, <OTHER_VALUE>)))'
+
+# Find the first array element where a field equals a value
+< <JSON_FILE> jq '<ARRAY_PATH> | first(.[] | select(.<FIELD> == <VALUE>))'
+
+# Transform every array element with map
+< <JSON_FILE> jq '<ARRAY_PATH> | map(<EXPRESSION>)'
+
+# Sort an array of objects by a field
+< <JSON_FILE> jq '<ARRAY_PATH> | sort_by(.<FIELD>)'
+
+# Sort an array of objects by a field, descending
+< <JSON_FILE> jq '<ARRAY_PATH> | sort_by(.<FIELD>) | reverse'
+
+# Group an array of objects by a field
+< <JSON_FILE> jq '<ARRAY_PATH> | group_by(.<FIELD>)'
+
+# Deduplicate an array of objects by a field
+< <JSON_FILE> jq '<ARRAY_PATH> | unique_by(.<FIELD>)'
+
+# Count array elements by the value of a field
+< <JSON_FILE> jq '<ARRAY_PATH> | group_by(.<FIELD>) | map({key: (.[0].<FIELD> | tostring), value: length}) | from_entries'
+
+# Distinct values of a field in an array
+< <JSON_FILE> jq -c '<ARRAY_PATH> | map(.<FIELD>) | unique'
+
+# Sum a number field across an array
+< <JSON_FILE> jq '<ARRAY_PATH> | map(.<FIELD>) | add'
+
+# Min and max of a field across an array
+< <JSON_FILE> jq '<ARRAY_PATH> | {min: (min_by(.<FIELD>) | .<FIELD>), max: (max_by(.<FIELD>) | .<FIELD>)}'
+
+# Flatten nested arrays
+< <JSON_FILE> jq -c '<ARRAY_PATH> | flatten'
+
+$ OTHER_VALUE: jq -c '[.. | objects | .<FIELD>? | select(. != null)] | unique[]' <JSON_FILE> | head -n 500
+
+
+
+% jq, json, csv, tsv, convert
+
+@ jq-common
+
+# Array of objects to CSV with a header row
+< <JSON_FILE> jq -r '<ARRAY_PATH> | (.[0] | keys_unsorted) as $k | ($k | @csv), (.[] | [.[$k[]]] | @csv)'
+
+# Array of objects to TSV with a header row
+< <JSON_FILE> jq -r '<ARRAY_PATH> | (.[0] | keys_unsorted) as $k | ($k | @tsv), (.[] | [.[$k[]]] | @tsv)'
+
+# Chosen fields of an array of objects to CSV with a header row
+< <JSON_FILE> jq -r '<ARRAY_PATH> | ["<FIELD>", "<OTHER_FIELD>"] as $k | ($k | @csv), (.[] | [.[$k[]]] | @csv)'
+
+# Simple comma-separated lines (header first, no quoted commas) to an array of objects
+jq -R -s 'split("\n") | map(rtrimstr("\r") | select(length > 0) | split(",")) | .[0] as $h | .[1:] | map([$h, .] | transpose | map({(.[0]): .[1]}) | add)' <CSV_FILE>
+
+# Tab-separated lines (header first) to an array of objects
+jq -R -s 'split("\n") | map(select(length > 0) | split("\t")) | .[0] as $h | .[1:] | map([$h, .] | transpose | map({(.[0]): .[1]}) | add)' <CSV_FILE>
+
+# Read raw lines of a file into a JSON array of strings
+jq -R -s 'split("\n") | map(select(length > 0))' <FILE>
+
+# Read raw lines from stdin into a JSON array of strings
+jq -nR '[inputs]'
+
+# Object to KEY=value lines
+< <JSON_FILE> jq -r '<JQ_PATH> | to_entries[] | "\(.key)=\(.value)"'
+
+# Strings of an array joined with a separator
+< <JSON_FILE> jq -r '<ARRAY_PATH> | join("<SEPARATOR>")'
+
+$ OTHER_FIELD: jq -r '[.. | objects | keys[]] | unique[]' <JSON_FILE>
+$ SEPARATOR: printf ',\n, \n;\n|\n/'
+
+
+
+% jq, json, edit, transform
+
+@ jq-common
+
+; jq has no -i: write to a temp file, then move it over the original.
+
+# Set a value in a file in place (value as JSON)
+< <JSON_FILE> jq '<JQ_PATH> = <JSON_VALUE>' > <JSON_FILE>.tmp && mv <JSON_FILE>.tmp <JSON_FILE>
+
+# Set a string value in a file in place
+< <JSON_FILE> jq '<JQ_PATH> = $v' --arg v '<STRING>' > <JSON_FILE>.tmp && mv <JSON_FILE>.tmp <JSON_FILE>
+
+# Delete a key in a file in place
+< <JSON_FILE> jq 'del(<JQ_PATH>)' > <JSON_FILE>.tmp && mv <JSON_FILE>.tmp <JSON_FILE>
+
+# Sort the keys of a file in place
+jq -S . <JSON_FILE> > <JSON_FILE>.tmp && mv <JSON_FILE>.tmp <JSON_FILE>
+
+# Set a value (value as JSON)
+< <JSON_FILE> jq '<JQ_PATH> = <JSON_VALUE>'
+
+# Update a value relative to itself
+< <JSON_FILE> jq '<JQ_PATH> |= <EXPRESSION>'
+
+# Delete a key
+< <JSON_FILE> jq 'del(<JQ_PATH>)'
+
+# Delete a field from every element of an array
+< <JSON_FILE> jq '<ARRAY_PATH> |= map(del(.<FIELD>))'
+
+# Delete null values from an object
+< <JSON_FILE> jq '<JQ_PATH> |= with_entries(select(.value != null))'
+
+# Add a field to an object (value as JSON)
+< <JSON_FILE> jq '<JQ_PATH> += {"<KEY>": <JSON_VALUE>}'
+
+# Add a field to every element of an array (value as JSON)
+< <JSON_FILE> jq '<ARRAY_PATH> |= map(. + {"<KEY>": <JSON_VALUE>})'
+
+# Append an element to an array (value as JSON)
+< <JSON_FILE> jq '<ARRAY_PATH> += [<JSON_VALUE>]'
+
+# Rename a key in an object
+< <JSON_FILE> jq '<JQ_PATH> |= with_entries(if .key == "<KEY>" then .key = "<NEW_KEY>" else . end)'
+
+# Keep only keys that start with a prefix
+< <JSON_FILE> jq '<JQ_PATH> | with_entries(select(.key | startswith("<PREFIX>")))'
+
+# Object to a list of key/value pairs
+< <JSON_FILE> jq '<JQ_PATH> | to_entries'
+
+# List of key/value pairs back to an object
+jq 'from_entries' <JSON_FILE>
+
+# Array of objects to an object keyed by a field
+< <JSON_FILE> jq '<ARRAY_PATH> | map({key: (.<FIELD> | tostring), value: .}) | from_entries'
+
+# Deep-merge two JSON files (second wins)
+jq -s '.[0] * .[1]' <JSON_FILE> <OTHER_JSON_FILE>
+
+# Shallow-merge two JSON files (top-level keys, second wins)
+jq -s '.[0] + .[1]' <JSON_FILE> <OTHER_JSON_FILE>
+
+# Deep-merge several JSON files in order
+jq -s 'reduce .[] as $x ({}; . * $x)' <JSON_FILES>
+
+# Concatenate the arrays of several JSON files
+jq -s 'add' <JSON_FILES>
+
+
+
+% jq, json, variables, build
+
+@ jq-common
+
+# Pass a string from the shell into a filter
+jq --arg v '<STRING>' '<FILTER>' <JSON_FILE>
+
+# Pass a JSON value from the shell into a filter
+jq --argjson v '<JSON_VALUE>' '<FILTER>' <JSON_FILE>
+
+# Pass a shell variable into a filter
+jq --arg v "$<SHELL_VAR>" '<FILTER>' <JSON_FILE>
+
+# Read an environment variable inside a filter
+jq -n '$ENV.<ENV_VAR>'
+
+# Build a JSON object from scratch with string and number fields
+jq -n --arg name '<NAME>' --argjson count '<NUMBER>' '{name: $name, count: $count}'
+
+# Build a JSON object from named --arg values
+jq -n --arg '<KEY>' '<STRING>' --arg '<OTHER_KEY>' '<OTHER_STRING>' '$ARGS.named'
+
+# Build a JSON array from shell arguments
+jq -n '$ARGS.positional' --args <ITEMS>
+
+# Build a JSON request body safely from shell values
+jq -nc --arg msg '<STRING>' --argjson n '<NUMBER>' '{message: $msg, n: $n}'
+
+# Escape a string as a JSON string
+jq -n --arg v '<STRING>' '$v'
+
+# Load another JSON file as a variable
+jq --slurpfile other <OTHER_JSON_FILE> '. + {other: $other[0]}' <JSON_FILE>
+
+
+
+
+% jq, json, stream, large
+
+@ jq-common
+
+# Stream elements of a large top-level array one per line without loading it all
+jq -cn --stream 'fromstream(1 | truncate_stream(inputs))' <JSON_FILE>
+
+# Stream a large file as [path, leaf] events
+jq -c --stream 'select(length == 2)' <JSON_FILE>
+
+# Filter a JSON Lines file line by line
+jq -c 'select(.<FIELD> == <VALUE>)' <JSON_FILE>
+
+# Count lines of a JSON Lines file matching a condition
+jq -n '[inputs | select(.<FIELD> == <VALUE>)] | length' <JSON_FILE>
+
+# Skip invalid lines in a JSON Lines file
+jq -R 'fromjson? // empty' <JSON_FILE>
+
+# Print the first N elements of a large top-level array
+jq -cn --stream 'limit(<N>; fromstream(1 | truncate_stream(inputs)))' <JSON_FILE>
+
+$ N: printf "1\n5\n10\n100"
+
+
+
+% jq, json, base64, jwt, decode
+
+@ jq-common
+
+# Base64-decode a field
+< <JSON_FILE> jq -r '<JQ_PATH> | @base64d'
+
+# Base64-encode a field
+< <JSON_FILE> jq -r '<JQ_PATH> | @base64'
+
+# Decode a JWT payload (handles base64url and missing padding)
+printf '%s' '<JWT>' | jq -R 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson'
+
+# Decode a JWT header
+printf '%s' '<JWT>' | jq -R 'split(".")[0] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson'
+
+# Show JWT issued-at and expiry as dates
+printf '%s' '<JWT>' | jq -R 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | {iat: (.iat | todate?), exp: (.exp | todate?), expired: (.exp < now)}'
+
+# Decode a JWT payload from the clipboard
+{ pbpaste 2>/dev/null || wl-paste 2>/dev/null || xclip -o -selection clipboard; } | jq -R 'rtrimstr("\r") | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson'
+
+# Convert a Unix timestamp field to an ISO date
+< <JSON_FILE> jq -r '<JQ_PATH> | todate'
+
+# URL-encode a string
+jq -rn --arg v '<STRING>' '$v | @uri'
+
+
+
+% yq-common
+
+; mikefarah/yq v4. Arch: pacman -S go-yq (the Arch "yq" package is a different Python jq wrapper). macOS: brew install yq.
+
+$ YAML_FILE: find . -maxdepth 3 -type f \( -name '*.yaml' -o -name '*.yml' \) ! -path '*/node_modules/*' | sed 's|^\./||' | sort
+$ OTHER_YAML_FILE: find . -maxdepth 3 -type f \( -name '*.yaml' -o -name '*.yml' \) ! -path '*/node_modules/*' | sed 's|^\./||' | sort
+$ YAML_FILES: find . -maxdepth 3 -type f \( -name '*.yaml' -o -name '*.yml' \) ! -path '*/node_modules/*' | sed 's|^\./||' | sort --- --multi
+$ JSON_FILE: find . -maxdepth 2 -type f -name '*.json' ! -path '*/node_modules/*' | sed 's|^\./||' | sort
+$ COMPOSE_FILE: find . -maxdepth 2 -type f \( -name 'compose*.y*ml' -o -name 'docker-compose*.y*ml' \) | sed 's|^\./||' | sort
+$ SERVICE: yq '.services | keys | .[]' <COMPOSE_FILE>
+$ KIND: yq -N '.kind' <YAML_FILE> | grep -v '^null$' | sort -u
+$ DOC_INDEX: printf "0\n1\n2"
+$ OUTPUT_FORMAT: printf "json\nyaml\nprops\nshell\ntoml\nxml\ncsv\ntsv"
+
+
+
+% yq, yaml, query
+
+@ yq-common
+
+# Read a value from a YAML file
+yq '<YQ_PATH>' <YAML_FILE>
+
+# Read a value with a default when missing
+yq '<YQ_PATH> // "<DEFAULT>"' <YAML_FILE>
+
+# List the keys of a map
+yq '<YQ_PATH> | keys' <YAML_FILE>
+
+# Count the elements of an array or map
+yq '<YQ_PATH> | length' <YAML_FILE>
+
+# List every leaf path with its value
+yq '.. | select(tag != "!!map" and tag != "!!seq") | (path | join(".")) + " = " + (. | tostring)' <YAML_FILE>
+
+# Select array elements where a field equals a value
+yq '<YQ_PATH>[] | select(.<FIELD> == "<VALUE>")' <YAML_FILE>
+
+# Select one document of a multi-document YAML file
+yq 'select(documentIndex == <DOC_INDEX>)' <YAML_FILE>
+
+# Select documents of a given kind in a multi-document file
+yq 'select(.kind == "<KIND>")' <YAML_FILE>
+
+# Split a multi-document file into one file per document
+yq -s '"doc_" + $index' <YAML_FILE>
+
+# Validate YAML (exits non-zero on parse errors)
+yq 'true' <YAML_FILE> >/dev/null && echo VALID
+
+
+
+% yq, yaml, edit
+
+@ yq-common
+
+# Set a string value in place
+VALUE='<VALUE>' yq -i '<YQ_PATH> = strenv(VALUE)' <YAML_FILE>
+
+# Set a value in place (number, bool, or quoted string)
+yq -i '<YQ_PATH> = <YAML_VALUE>' <YAML_FILE>
+
+# Delete a key in place
+yq -i 'del(<YQ_PATH>)' <YAML_FILE>
+
+# Update an array element by index in place
+VALUE='<VALUE>' yq -i '<YQ_PATH>[<INDEX>] = strenv(VALUE)' <YAML_FILE>
+
+# Update a field of the array element matching a name in place
+VALUE='<VALUE>' yq -i '(<YQ_PATH>[] | select(.name == "<NAME>") | .<FIELD>) = strenv(VALUE)' <YAML_FILE>
+
+# Append a string to an array in place
+VALUE='<VALUE>' yq -i '<YQ_PATH> += [strenv(VALUE)]' <YAML_FILE>
+
+# Set a value from an environment variable in place
+yq -i '<YQ_PATH> = env(<ENV_VAR>)' <YAML_FILE>
+
+# Sort the keys of a YAML file in place
+yq -i 'sort_keys(..)' <YAML_FILE>
+
+# Merge two YAML files (second wins, deep)
+yq eval-all '. as $item ireduce ({}; . * $item)' <YAML_FILE> <OTHER_YAML_FILE>
+
+# Merge several YAML files in order (later wins, deep)
+yq eval-all '. as $item ireduce ({}; . * $item)' <YAML_FILES>
+
+# Merge two YAML files, appending arrays instead of replacing them
+yq eval-all '. as $item ireduce ({}; . *+ $item)' <YAML_FILE> <OTHER_YAML_FILE>
+
+$ INDEX: printf "0\n1\n-1"
+$ ENV_VAR: env | cut -d= -f1 | sort -u
+
+
+
+% yq, yaml, json, convert
+
+@ yq-common
+
+# YAML to JSON
+yq -o json '.' <YAML_FILE>
+
+# YAML to compact JSON
+yq -o json -I 0 '.' <YAML_FILE>
+
+# JSON to YAML
+yq -p json -o yaml '.' <JSON_FILE>
+
+# YAML to Java-style properties
+yq -o props '.' <YAML_FILE>
+
+# YAML to shell variable assignments
+yq -o shell '.' <YAML_FILE>
+
+# YAML map to KEY=value lines (.env style)
+yq '<YQ_PATH> | to_entries | .[] | .key + "=" + (.value | tostring)' <YAML_FILE>
+
+# YAML to another output format
+yq -o <OUTPUT_FORMAT> '.' <YAML_FILE>
+
+# Pretty-print / normalize a YAML file
+yq -P '.' <YAML_FILE>
+
+
+
+% yq, yaml, docker, compose, kubernetes, k8s
+
+@ yq-common
+
+# List the services of a docker-compose file
+yq '.services | keys | .[]' <COMPOSE_FILE>
+
+# Image of a docker-compose service
+yq '.services.<SERVICE>.image' <COMPOSE_FILE>
+
+# Images of every docker-compose service
+yq '.services[] | .image' <COMPOSE_FILE>
+
+# Published ports of a docker-compose service
+yq '.services.<SERVICE>.ports' <COMPOSE_FILE>
+
+# Environment of a docker-compose service
+yq '.services.<SERVICE>.environment' <COMPOSE_FILE>
+
+# Set the image of a docker-compose service in place
+IMAGE='<IMAGE>' yq -i '.services.<SERVICE>.image = strenv(IMAGE)' <COMPOSE_FILE>
+
+# List kind/name of every document in a Kubernetes manifest
+yq '.kind + "/" + .metadata.name' <YAML_FILE>
+
+# Container images in a Kubernetes manifest
+yq '.. | select(tag == "!!map" and has("image")) | .image' <YAML_FILE>
+
+# Replicas of a Kubernetes Deployment in a manifest
+yq 'select(.kind == "Deployment") | .metadata.name + ": " + (.spec.replicas | tostring)' <YAML_FILE>
+
+# Set a container image in a Kubernetes manifest in place
+IMAGE='<IMAGE>' yq -i '(select(.kind == "<KIND>") | .spec.template.spec.containers[] | select(.name == "<CONTAINER>") | .image) = strenv(IMAGE)' <YAML_FILE>
+
+# Decode the values of a Kubernetes Secret manifest
+yq 'select(.kind == "Secret") | .data | map_values(@base64d)' <YAML_FILE>
